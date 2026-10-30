@@ -18,9 +18,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -64,7 +66,11 @@ private enum class AppFilter(val label: String) {
 private enum class AppManageAction { Open, Uninstall, Disable, ClearCache }
 
 @Composable
-fun HomeScreen(onOpenInstall: () -> Unit) {
+fun HomeScreen(
+    onOpenInstall: () -> Unit,
+    onOpenRemote: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val adbState by AppGraph.adb.state.collectAsState()
     val adbIp by AppGraph.adb.currentIp.collectAsState()
@@ -74,7 +80,6 @@ fun HomeScreen(onOpenInstall: () -> Unit) {
     var filter by rememberSaveable { mutableStateOf(AppFilter.ThirdParty) }
     var loading by rememberSaveable { mutableStateOf(false) }
     var loadError by rememberSaveable { mutableStateOf<String?>(null) }
-    var ipInput by rememberSaveable { mutableStateOf("") }
 
     // 应用详情弹层状态
     var selectedApp by remember { mutableStateOf<AppInfo?>(null) }
@@ -130,7 +135,6 @@ fun HomeScreen(onOpenInstall: () -> Unit) {
     // 连接成功后自动加载（自动连接已全局化：App 启动即在 Application 触发）
     LaunchedEffect(adbState) {
         if (adbState == AdbState.Connected && apps == null) {
-            ipInput = adbIp ?: ""
             loadApps()
         }
     }
@@ -152,25 +156,12 @@ fun HomeScreen(onOpenInstall: () -> Unit) {
                     IconButton(onClick = { loadApps() }, enabled = adbState == AdbState.Connected) {
                         Icon(Icons.Filled.Refresh, contentDescription = "刷新", tint = MaterialTheme.colorScheme.primary)
                     }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "设置", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 ConnectionStatusBar(state = adbState, ip = adbIp)
-                Spacer(Modifier.height(10.dp))
-                // 临时连接入口（设置页完成后移除）
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = ipInput,
-                        onValueChange = { ipInput = it },
-                        modifier = Modifier.weight(1f),
-                        label = { Text("电视 IP") },
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        enabled = adbState != AdbState.Connecting,
-                        onClick = { scope.launch { AppGraph.adb.connect(ipInput.trim()) } },
-                    ) { Text("连接") }
-                }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppFilter.entries.forEach { f ->
@@ -250,7 +241,7 @@ fun HomeScreen(onOpenInstall: () -> Unit) {
             }
         }
 
-        // 左下：安装 FAB（右下遥控 FAB 阶段 5 接入）
+        // 左下：安装 FAB
         FloatingActionButton(
             onClick = onOpenInstall,
             modifier = Modifier
@@ -258,6 +249,16 @@ fun HomeScreen(onOpenInstall: () -> Unit) {
                 .padding(18.dp),
         ) {
             Icon(Icons.Filled.Add, contentDescription = "安装 APK")
+        }
+
+        // 右下：遥控 FAB
+        ExtendedFloatingActionButton(
+            onClick = onOpenRemote,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(18.dp),
+        ) {
+            Text("遥控")
         }
     }
 
