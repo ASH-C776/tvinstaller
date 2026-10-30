@@ -78,7 +78,8 @@ fun HomeScreen(
     val adbIp by AppGraph.adb.currentIp.collectAsState()
 
     // 注意：apps 不能用 rememberSaveable——AppInfo 非 Parcelable，onStop 保存状态会崩溃
-    var apps by remember { mutableStateOf<List<AppInfo>?>(null) }
+    // 列表缓存：启动直接显示上次拉取的缓存，不自动重拉；点右上角刷新才重新拉取
+    var apps by remember { mutableStateOf(AppGraph.prefs.getCachedApps()) }
     var filter by rememberSaveable { mutableStateOf(AppFilter.ThirdParty) }
     var loading by rememberSaveable { mutableStateOf(false) }
     var loadError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -98,6 +99,7 @@ fun HomeScreen(
             loading = false
             if (list != null) {
                 apps = list
+                AppGraph.prefs.saveCachedApps(list)
             } else {
                 loadError = "应用列表加载失败，请检查连接"
             }
@@ -134,7 +136,7 @@ fun HomeScreen(
         }
     }
 
-    // 连接成功后自动加载（自动连接已全局化：App 启动即在 Application 触发）
+    // 首次启动：无缓存且连接成功时自动拉取；已有缓存则不打扰（点刷新才重拉）
     LaunchedEffect(adbState) {
         if (adbState == AdbState.Connected && apps == null) {
             loadApps()
@@ -368,13 +370,6 @@ private fun AppRow(app: AppInfo, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (app.isSystemApp) {
-            Text(
-                text = "系统",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (dark) Color(0xFFB7B1A6) else Color(0xFF8A8078),
             )
         }
     }

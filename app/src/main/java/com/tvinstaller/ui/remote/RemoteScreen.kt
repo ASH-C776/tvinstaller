@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -130,6 +131,7 @@ fun RemoteScreen(onBack: () -> Unit) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp),
         ) {
             Spacer(Modifier.height(4.dp))
@@ -222,7 +224,7 @@ fun RemoteScreen(onBack: () -> Unit) {
                 )
             }
 
-            // ---- 下方：文本输入沉底 ----
+            // ---- 下方：文本输入沉底（无文案，与发送按钮同高同风格；键盘弹出自动上移） ----
             Spacer(Modifier.weight(1f))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -231,14 +233,17 @@ fun RemoteScreen(onBack: () -> Unit) {
                 OutlinedTextField(
                     value = textInput,
                     onValueChange = { textInput = it },
-                    modifier = Modifier.weight(1f),
-                    label = { Text("输入文字（发到电视）") },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge,
                 )
                 Spacer(Modifier.width(10.dp))
                 Button(
                     onClick = { sendText() },
                     enabled = connected && !sending && textInput.isNotBlank(),
+                    modifier = Modifier.height(48.dp),
                 ) { Text(if (sending) "发送中…" else "发送") }
             }
 

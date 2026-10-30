@@ -88,6 +88,38 @@ class Prefs(context: Context) {
         }
     }
 
+    /** 缓存的应用列表（离线/未刷新时直接展示，点刷新才重拉） */
+    fun getCachedApps(): List<AppInfo>? {
+        val raw = sp.getString(KEY_CACHED_APPS, null) ?: return null
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                AppInfo(
+                    packageName = o.getString("packageName"),
+                    label = o.optString("label"),
+                    versionName = if (o.has("versionName") && !o.isNull("versionName")) o.getString("versionName") else null,
+                    isSystemApp = o.optBoolean("isSystemApp"),
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveCachedApps(list: List<AppInfo>) {
+        val arr = JSONArray()
+        list.forEach { a ->
+            val o = JSONObject()
+                .put("packageName", a.packageName)
+                .put("label", a.label)
+                .put("isSystemApp", a.isSystemApp)
+            if (a.versionName != null) o.put("versionName", a.versionName)
+            arr.put(o)
+        }
+        sp.edit().putString(KEY_CACHED_APPS, arr.toString()).apply()
+    }
+
     fun addRecentInstall(install: RecentInstall) {
         val list = getRecentInstalls().toMutableList()
         list.removeAll { it.packageName == install.packageName }
@@ -121,6 +153,7 @@ class Prefs(context: Context) {
         private const val KEY_IPS = "ip_list"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_RECENT = "recent_installs"
+        private const val KEY_CACHED_APPS = "cached_apps"
         private val IP_REGEX =
             Regex("^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$")
 
