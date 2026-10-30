@@ -9,4 +9,6 @@ captures/
 .cxx/
 *.keystore
 !*.jks.example
+keystore/
+keystore.properties
 verify/
