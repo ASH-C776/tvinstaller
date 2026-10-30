@@ -38,12 +38,12 @@ private val DARK_PALETTE = listOf(
 )
 
 /**
- * 取徽章首字符：有 label 取 label 首字符；否则取包名最后一个点之后的片段首字符
- * （如 com.github.tvbox.osc.tk → T），比取包名首字符更有代表性。
+ * 取徽章首字符：跳过第一个点之前的前缀（com. 等），取其后首字符
+ * （com.github.tvbox.osc.tk → g）；无点（如有 label 的名称）取自身首字符。
  */
 private fun initialOf(app: AppInfo): String {
     val name = app.displayName
-    val segment = name.substringAfterLast('.', name)
+    val segment = name.substringAfter('.')
     return segment.take(1).uppercase()
 }
 
