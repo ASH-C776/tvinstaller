@@ -69,7 +69,8 @@ fun HomeScreen(onOpenInstall: () -> Unit) {
     val adbState by AppGraph.adb.state.collectAsState()
     val adbIp by AppGraph.adb.currentIp.collectAsState()
 
-    var apps by rememberSaveable { mutableStateOf<List<AppInfo>?>(null) }
+    // 注意：apps 不能用 rememberSaveable——AppInfo 非 Parcelable，onStop 保存状态会崩溃
+    var apps by remember { mutableStateOf<List<AppInfo>?>(null) }
     var filter by rememberSaveable { mutableStateOf(AppFilter.ThirdParty) }
     var loading by rememberSaveable { mutableStateOf(false) }
     var loadError by rememberSaveable { mutableStateOf<String?>(null) }

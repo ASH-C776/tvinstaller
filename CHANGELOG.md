@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.1.1] - 2026-10-30
+
+### 修复
+- 安装页选择 APK 后闪退（根因：SAF 返回后查询 Cursor 未 `moveToFirst()` 即 `getString()`，抛 `CursorIndexOutOfBoundsException: Index -1`）：
+  - 两处 Cursor 查询（文件名/大小）均加 `moveToFirst()` + 列索引判空
+  - `prepareApk` 整体 try-catch，异常不再闪退而是显示友好错误
+  - Cursor 查询改用显式投影列（DISPLAY_NAME/SIZE），消除列布局不匹配
+- 主页应用列表保存崩溃（根因：`apps` 用 `rememberSaveable` 保存非 Parcelable 的 `List<AppInfo>`，打开文件选择器触发 onStop 状态保存时崩溃）——改为 `remember`
+- 排查记录：用户侧反复崩溃实为测试包旧版残留（`/sdcard/Download/app-debug.apk` 为旧版 tvinstaller 自身，安装即覆盖新版并杀掉运行中的进程），与代码修复本身无关
+
 ## [0.1.0] - 2026-10-30
 
 ### 新增

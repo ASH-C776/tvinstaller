@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -61,6 +62,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val TAG = "TVI_INSTALL"
+
 private sealed interface InstallUiState {
     data object Idle : InstallUiState
     data object Installing : InstallUiState
@@ -93,10 +96,17 @@ fun InstallScreen(onBack: () -> Unit) {
     val openApk = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri != null) prepareApk(context, uri) { file, info ->
-            selectedFile = file
-            parsed = info
-            uiState = InstallUiState.Idle
+        if (uri != null) {
+            prepareApk(
+                context = context,
+                uri = uri,
+                onReady = { file, info ->
+                    selectedFile = file
+                    parsed = info
+                    uiState = InstallUiState.Idle
+                },
+                onError = { msg -> uiState = InstallUiState.Failed(msg) },
+            )
         }
     }
 
@@ -156,7 +166,12 @@ fun InstallScreen(onBack: () -> Unit) {
 
     fun reinstallFromRecent(item: RecentInstall) {
         val uri = item.uri?.let { Uri.parse(it) } ?: return
-        prepareApk(context, uri) { file, info -> installNow(file, info) }
+        prepareApk(
+            context = context,
+            uri = uri,
+            onReady = { file, info -> installNow(file, info) },
+            onError = { msg -> uiState = InstallUiState.Failed(msg) },
+        )
     }
 
     Column(
@@ -325,48 +340,76 @@ private fun prepareApk(
     context: Context,
     uri: Uri,
     onReady: (File, ParsedApk) -> Unit,
+    onError: (String) -> Unit,
 ) {
     val resolver = context.contentResolver
-    runCatching {
-        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    val fileName = resolver.query(uri, null, null, null, null)?.use { c ->
-        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (idx >= 0) c.getString(idx) else "selected.apk"
-    } ?: "selected.apk"
-
-    val size = resolver.query(uri, null, null, null, null)?.use { c ->
-        val idx = c.getColumnIndex(OpenableColumns.SIZE)
-        if (idx >= 0 && !c.isNull(idx)) c.getLong(idx) else -1L
-    } ?: -1L
-
-    val cacheFile = File(context.cacheDir, "pending_install_${System.currentTimeMillis()}.apk")
-    runCatching {
-        resolver.openInputStream(uri)?.use { input ->
-            cacheFile.outputStream().use { output -> input.copyTo(output) }
+    var cacheFile: File? = null
+    try {
+        Log.d(TAG, "prepareApk start uri=$uri")
+        runCatching {
+            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-    }.onFailure {
-        cacheFile.delete()
-        return
-    }
+        val fileName = resolver.query(
+            uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null,
+        )?.use { c ->
+            if (c.moveToFirst()) {
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) c.getString(idx) else "selected.apk"
+            } else {
+                "selected.apk"
+            }
+        } ?: "selected.apk"
+        Log.d(TAG, "prepareApk fileName=$fileName")
 
-    var packageName = ""
-    var versionName: String? = null
-    runCatching {
-        val info = context.packageManager.getPackageArchiveInfo(cacheFile.absolutePath, 0)
-        packageName = info?.packageName.orEmpty()
-        versionName = info?.versionName
-    }
+        val size = resolver.query(
+            uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null,
+        )?.use { c ->
+            if (c.moveToFirst()) {
+                val idx = c.getColumnIndex(OpenableColumns.SIZE)
+                if (idx >= 0 && !c.isNull(idx)) c.getLong(idx) else -1L
+            } else {
+                -1L
+            }
+        } ?: -1L
+        Log.d(TAG, "prepareApk size=$size")
 
-    onReady(
-        cacheFile,
-        ParsedApk(
-            fileName = fileName,
-            packageName = packageName,
-            versionName = versionName,
-            sizeBytes = if (size > 0) size else cacheFile.length(),
-        ),
-    )
+        cacheFile = File(context.cacheDir, "pending_install_${System.currentTimeMillis()}.apk")
+        val copied = runCatching {
+            resolver.openInputStream(uri)?.use { input ->
+                cacheFile!!.outputStream().use { output -> input.copyTo(output) }
+            }
+        }.isSuccess
+        if (!copied) {
+            Log.d(TAG, "prepareApk copy failed")
+            runCatching { cacheFile!!.delete() }
+            onError("无法读取所选 APK 文件")
+            return
+        }
+        Log.d(TAG, "prepareApk copied=${cacheFile.length()}")
+
+        var packageName = ""
+        var versionName: String? = null
+        runCatching {
+            val info = context.packageManager.getPackageArchiveInfo(cacheFile!!.absolutePath, 0)
+            packageName = info?.packageName.orEmpty()
+            versionName = info?.versionName
+        }
+        Log.d(TAG, "prepareApk parsed pkg=$packageName ver=$versionName")
+
+        onReady(
+            cacheFile!!,
+            ParsedApk(
+                fileName = fileName,
+                packageName = packageName,
+                versionName = versionName,
+                sizeBytes = if (size > 0) size else cacheFile!!.length(),
+            ),
+        )
+    } catch (e: Exception) {
+        Log.e(TAG, "prepareApk caught: ${e.javaClass.simpleName}: ${e.message}", e)
+        runCatching { cacheFile?.delete() }
+        onError("无法读取所选 APK 文件（${e.message ?: "未知错误"}）")
+    }
 }
 
 @Composable
