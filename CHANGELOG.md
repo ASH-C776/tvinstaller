@@ -1,5 +1,30 @@
 # 更新日志
 
+## [0.1.3] - 2026-10-30
+
+### 新增（阶段 7 发布准备）
+- README.md：项目简介、功能表格、快速开始（含创维酷开开启 ADB 调试与固定电视 IP 步骤）、构建方法、技术栈、权限说明
+- LICENSE：MIT（Copyright (c) 2026 JiyeJie）
+- Release 签名配置：根目录 `keystore.properties` 条件读取（缺文件自动跳过签名，保证开源 CI 可构建），keystore 与密码均不入 git
+- keystore 生成：`keystore/tvinstaller-release.jks`（RSA 2048、alias tvinstaller、validity 10000 天），密码存 `keystore/PASSWORD.txt`（不入库，请妥善保管）
+
+### 验收（手机 144 Redmi HyperOS + 电视 84 创维酷开 Android 13 双端在线）
+- 手机 App 无线 ADB 自动连接电视 84 成功，电视第三方应用列表完整拉取到手机（当贝市场/飞牛音乐TV/clash/YouTube TV 等）
+- 遥控页全 UI 渲染 ✓：十字方向键 + OK、返回/主页/菜单（青灰/紫灰/砖红）、文本输入与发送、截屏并保存，单页一屏
+- 设置页全 UI 渲染 ✓：已连接 84 状态条、IP 条目（默认/已连接徽标、连接/删除按钮）、IP 录入校验、主题三档
+- 主题三档切换验证 ✓：注入 theme_mode=dark/light 对比截图，浅色（莫兰迪）/深色（墨玉）渲染正确
+- 电视端 `input keyevent` 实测可用（exit 0，遥控功能链路成立；之前"无线禁 input"为手机 HyperOS 结论）
+- Release 包 `assembleRelease` 构建成功，`apksigner verify` 证书校验通过（CN=JiyeJie）
+
+### 待用户手测（无线 ADB 无法模拟点击的交互）
+- 遥控方向键/功能键/文本发送实际点按 → 电视响应
+- 「截屏并保存」按钮 → 手机相册生成截图
+- 手机选 APK → 安装到电视全流程（SAF 选择无法自动化）
+
+### 说明
+- 调试钩子（`am start --es start REMOTE/SETTINGS`）保留至发布前移除
+- GitHub 仓库创建与 Release 发布待用户确认（仓库名/可见性）
+
 ## [0.1.2] - 2026-10-30
 
 ### 新增
