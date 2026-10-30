@@ -1,0 +1,397 @@
+package com.tvinstaller.ui.install
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tvinstaller.AppGraph
+import com.tvinstaller.adb.AdbState
+import com.tvinstaller.adb.InstallOutcome
+import com.tvinstaller.adb.Installer
+import com.tvinstaller.data.RecentInstall
+import com.tvinstaller.ui.components.ConnectionStatusBar
+import com.tvinstaller.ui.theme.DarkStatusGreen
+import com.tvinstaller.ui.theme.DarkStatusRed
+import com.tvinstaller.ui.theme.LightStatusGreen
+import com.tvinstaller.ui.theme.LightStatusRed
+import com.tvinstaller.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.launch
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private sealed interface InstallUiState {
+    data object Idle : InstallUiState
+    data object Installing : InstallUiState
+    data class Success(val text: String) : InstallUiState
+    data class Failed(val text: String) : InstallUiState
+}
+
+private data class ParsedApk(
+    val fileName: String,
+    val packageName: String,
+    val versionName: String?,
+    val sizeBytes: Long,
+)
+
+@Composable
+fun InstallScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dark = LocalIsDarkTheme.current
+    val adbState by AppGraph.adb.state.collectAsState()
+    val adbIp by AppGraph.adb.currentIp.collectAsState()
+
+    var selectedFile by remember { mutableStateOf<File?>(null) }
+    var parsed by remember { mutableStateOf<ParsedApk?>(null) }
+    var uiState by remember { mutableStateOf<InstallUiState>(InstallUiState.Idle) }
+    var stageText by remember { mutableStateOf("") }
+    var pendingSignatureConflict by remember { mutableStateOf(false) }
+    var recent by remember { mutableStateOf(AppGraph.prefs.getRecentInstalls()) }
+
+    val openApk = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) prepareApk(context, uri) { file, info ->
+            selectedFile = file
+            parsed = info
+            uiState = InstallUiState.Idle
+        }
+    }
+
+    fun installNow(file: File, info: ParsedApk) {
+        if (adbState != AdbState.Connected) {
+            uiState = InstallUiState.Failed("未连接电视，请先连接")
+            return
+        }
+        uiState = InstallUiState.Installing
+        scope.launch {
+            val outcome = AppGraph.adb.withConnection {
+                Installer.install(it, file, info.packageName) { s -> stageText = s }
+            }
+            when (outcome) {
+                null -> uiState = InstallUiState.Failed("连接已断开，请重连后重试")
+                is InstallOutcome.Success -> {
+                    uiState = InstallUiState.Success("安装成功：${outcome.packageName}")
+                    AppGraph.prefs.addRecentInstall(
+                        RecentInstall(info.fileName, info.packageName, "成功", System.currentTimeMillis(), null),
+                    )
+                    recent = AppGraph.prefs.getRecentInstalls()
+                }
+                is InstallOutcome.SignatureConflict -> pendingSignatureConflict = true
+                is InstallOutcome.Failure -> {
+                    uiState = InstallUiState.Failed(outcome.message)
+                    AppGraph.prefs.addRecentInstall(
+                        RecentInstall(info.fileName, info.packageName, "失败", System.currentTimeMillis(), null),
+                    )
+                    recent = AppGraph.prefs.getRecentInstalls()
+                }
+            }
+        }
+    }
+
+    fun reinstallAfterUninstall(file: File, info: ParsedApk) {
+        pendingSignatureConflict = false
+        uiState = InstallUiState.Installing
+        scope.launch {
+            val outcome = AppGraph.adb.withConnection {
+                Installer.reinstallAfterUninstall(it, file, info.packageName) { s -> stageText = s }
+            }
+            when (outcome) {
+                null -> uiState = InstallUiState.Failed("连接已断开，请重连后重试")
+                is InstallOutcome.Success -> {
+                    uiState = InstallUiState.Success("卸载后重装成功：${outcome.packageName}")
+                    AppGraph.prefs.addRecentInstall(
+                        RecentInstall(info.fileName, info.packageName, "成功", System.currentTimeMillis(), null),
+                    )
+                    recent = AppGraph.prefs.getRecentInstalls()
+                }
+                else -> uiState = InstallUiState.Failed(
+                    (outcome as? InstallOutcome.Failure)?.message ?: "卸载重装失败",
+                )
+            }
+        }
+    }
+
+    fun reinstallFromRecent(item: RecentInstall) {
+        val uri = item.uri?.let { Uri.parse(it) } ?: return
+        prepareApk(context, uri) { file, info -> installNow(file, info) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+    ) {
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            }
+            Text(
+                text = "安装 APK",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        ConnectionStatusBar(state = adbState, ip = adbIp)
+        Spacer(Modifier.height(12.dp))
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { openApk.launch(arrayOf("*/*")) },
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+            ),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Build,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = parsed?.fileName ?: "点击选择 APK 文件",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (parsed != null) {
+            Spacer(Modifier.height(10.dp))
+            Card(shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    InfoRow("包名", parsed!!.packageName)
+                    InfoRow("版本", parsed!!.versionName ?: "未知")
+                    InfoRow("大小", formatSize(parsed!!.sizeBytes))
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = {
+                selectedFile?.let { f -> parsed?.let { installNow(f, it) } }
+            },
+            enabled = selectedFile != null && adbState == AdbState.Connected &&
+                uiState != InstallUiState.Installing,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Text("开始安装", style = MaterialTheme.typography.titleMedium)
+        }
+
+        if (uiState is InstallUiState.Installing) {
+            Spacer(Modifier.height(12.dp))
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stageText.ifBlank { "安装中…" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        (uiState as? InstallUiState.Success)?.let {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = it.text,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (dark) DarkStatusGreen else LightStatusGreen,
+            )
+        }
+        (uiState as? InstallUiState.Failed)?.let {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = it.text,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (dark) DarkStatusRed else LightStatusRed,
+            )
+        }
+
+        if (recent.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "最近安装",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Spacer(Modifier.height(6.dp))
+            recent.forEach { item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.apkName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${item.result} · ${formatTime(item.timestamp)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (item.uri != null) {
+                        OutlinedButton(
+                            onClick = { reinstallFromRecent(item) },
+                            enabled = adbState == AdbState.Connected &&
+                                uiState != InstallUiState.Installing,
+                        ) {
+                            Text("重装")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (pendingSignatureConflict) {
+        AlertDialog(
+            onDismissRequest = { pendingSignatureConflict = false },
+            title = { Text("签名不一致") },
+            text = { Text("电视上已存在相同包名的应用，但签名不一致。需要卸载旧版后重新安装（应用数据会丢失）。是否继续？") },
+            confirmButton = {
+                TextButton(onClick = {
+                    selectedFile?.let { f -> parsed?.let { reinstallAfterUninstall(f, it) } }
+                }) { Text("卸载并重装") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSignatureConflict = false }) { Text("取消") }
+            },
+        )
+    }
+}
+
+private fun prepareApk(
+    context: Context,
+    uri: Uri,
+    onReady: (File, ParsedApk) -> Unit,
+) {
+    val resolver = context.contentResolver
+    runCatching {
+        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val fileName = resolver.query(uri, null, null, null, null)?.use { c ->
+        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (idx >= 0) c.getString(idx) else "selected.apk"
+    } ?: "selected.apk"
+
+    val size = resolver.query(uri, null, null, null, null)?.use { c ->
+        val idx = c.getColumnIndex(OpenableColumns.SIZE)
+        if (idx >= 0 && !c.isNull(idx)) c.getLong(idx) else -1L
+    } ?: -1L
+
+    val cacheFile = File(context.cacheDir, "pending_install_${System.currentTimeMillis()}.apk")
+    runCatching {
+        resolver.openInputStream(uri)?.use { input ->
+            cacheFile.outputStream().use { output -> input.copyTo(output) }
+        }
+    }.onFailure {
+        cacheFile.delete()
+        return
+    }
+
+    var packageName = ""
+    var versionName: String? = null
+    runCatching {
+        val info = context.packageManager.getPackageArchiveInfo(cacheFile.absolutePath, 0)
+        packageName = info?.packageName.orEmpty()
+        versionName = info?.versionName
+    }
+
+    onReady(
+        cacheFile,
+        ParsedApk(
+            fileName = fileName,
+            packageName = packageName,
+            versionName = versionName,
+            sizeBytes = if (size > 0) size else cacheFile.length(),
+        ),
+    )
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(52.dp),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun formatSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024 * 1024 -> String.format(Locale.US, "%.2f GB", bytes / 1024.0 / 1024 / 1024)
+    bytes >= 1024L * 1024 -> String.format(Locale.US, "%.1f MB", bytes / 1024.0 / 1024)
+    else -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+}
+
+private fun formatTime(ts: Long): String =
+    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(ts))

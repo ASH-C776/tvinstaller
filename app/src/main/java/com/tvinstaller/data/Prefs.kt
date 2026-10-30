@@ -68,6 +68,47 @@ class Prefs(context: Context) {
         save(getIps().map { it.copy(isDefault = it.ip == ip && it.port == port) })
     }
 
+    /** 最近安装记录（最多 2 条，新记录在前） */
+    fun getRecentInstalls(): List<RecentInstall> {
+        val raw = sp.getString(KEY_RECENT, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                RecentInstall(
+                    apkName = o.optString("apkName"),
+                    packageName = o.optString("packageName"),
+                    result = o.optString("result"),
+                    timestamp = o.optLong("timestamp"),
+                    uri = if (o.has("uri") && !o.isNull("uri")) o.getString("uri") else null,
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addRecentInstall(install: RecentInstall) {
+        val list = getRecentInstalls().toMutableList()
+        list.removeAll { it.packageName == install.packageName }
+        list.add(0, install)
+        saveRecent(list.take(2))
+    }
+
+    private fun saveRecent(list: List<RecentInstall>) {
+        val arr = JSONArray()
+        list.forEach { r ->
+            val o = JSONObject()
+                .put("apkName", r.apkName)
+                .put("packageName", r.packageName)
+                .put("result", r.result)
+                .put("timestamp", r.timestamp)
+            if (r.uri != null) o.put("uri", r.uri)
+            arr.put(o)
+        }
+        sp.edit().putString(KEY_RECENT, arr.toString()).apply()
+    }
+
     private fun save(list: List<IpEntry>) {
         val arr = JSONArray()
         list.forEach { e ->
@@ -79,6 +120,7 @@ class Prefs(context: Context) {
     companion object {
         private const val KEY_IPS = "ip_list"
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_RECENT = "recent_installs"
         private val IP_REGEX =
             Regex("^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$")
 

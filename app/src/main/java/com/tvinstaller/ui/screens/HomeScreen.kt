@@ -15,11 +15,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +54,7 @@ private enum class AppFilter(val label: String) {
 }
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(onOpenInstall: () -> Unit) {
     val scope = rememberCoroutineScope()
     val adbState by AppGraph.adb.state.collectAsState()
     val adbIp by AppGraph.adb.currentIp.collectAsState()
@@ -96,106 +97,122 @@ fun HomeScreen() {
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "电视安装助手",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { loadApps() }, enabled = adbState == AdbState.Connected) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "刷新", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            ConnectionStatusBar(state = adbState, ip = adbIp)
-            Spacer(Modifier.height(10.dp))
-            // 临时连接入口（设置页完成后移除）
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = ipInput,
-                    onValueChange = { ipInput = it },
-                    modifier = Modifier.weight(1f),
-                    label = { Text("电视 IP") },
-                    singleLine = true,
-                )
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    enabled = adbState != AdbState.Connecting,
-                    onClick = { scope.launch { AppGraph.adb.connect(ipInput.trim()) } },
-                ) { Text("连接") }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppFilter.entries.forEach { f ->
-                    FilterChip(
-                        selected = filter == f,
-                        onClick = { filter = f },
-                        label = { Text(f.label) },
-                    )
-                }
-                if (loading) {
-                    Spacer(Modifier.width(8.dp))
-                    Text("加载中…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterVertically))
-                }
-            }
-            if (loadError != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = loadError ?: "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            when {
-                apps == null && adbState != AdbState.Connected -> {
-                    Spacer(Modifier.height(60.dp))
+    Box(modifier = Modifier.fillMaxSize()) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "连接电视后自动加载应用列表",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                        text = "电视安装助手",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
                     )
-                }
-                apps == null -> {
-                    Spacer(Modifier.height(60.dp))
-                    Text(
-                        text = if (loading) "正在加载应用列表…" else "暂无数据",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    )
-                }
-                else -> {
-                    val visible = when (filter) {
-                        AppFilter.All -> apps.orEmpty()
-                        AppFilter.ThirdParty -> apps.orEmpty().filter { !it.isSystemApp }
-                        AppFilter.System -> apps.orEmpty().filter { it.isSystemApp }
+                    IconButton(onClick = { loadApps() }, enabled = adbState == AdbState.Connected) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "刷新", tint = MaterialTheme.colorScheme.primary)
                     }
-                    if (visible.isEmpty()) {
+                }
+                Spacer(Modifier.height(8.dp))
+                ConnectionStatusBar(state = adbState, ip = adbIp)
+                Spacer(Modifier.height(10.dp))
+                // 临时连接入口（设置页完成后移除）
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = ipInput,
+                        onValueChange = { ipInput = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("电视 IP") },
+                        singleLine = true,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        enabled = adbState != AdbState.Connecting,
+                        onClick = { scope.launch { AppGraph.adb.connect(ipInput.trim()) } },
+                    ) { Text("连接") }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppFilter.entries.forEach { f ->
+                        FilterChip(
+                            selected = filter == f,
+                            onClick = { filter = f },
+                            label = { Text(f.label) },
+                        )
+                    }
+                    if (loading) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "加载中…",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    }
+                }
+                if (loadError != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = loadError ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                when {
+                    apps == null && adbState != AdbState.Connected -> {
                         Spacer(Modifier.height(60.dp))
                         Text(
-                            text = "没有符合条件的应用",
+                            text = "连接电视后自动加载应用列表",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         )
-                    } else {
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(visible, key = { it.packageName }) { app ->
-                                AppRow(app = app)
+                    }
+                    apps == null -> {
+                        Spacer(Modifier.height(60.dp))
+                        Text(
+                            text = if (loading) "正在加载应用列表…" else "暂无数据",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
+                    }
+                    else -> {
+                        val visible = when (filter) {
+                            AppFilter.All -> apps.orEmpty()
+                            AppFilter.ThirdParty -> apps.orEmpty().filter { !it.isSystemApp }
+                            AppFilter.System -> apps.orEmpty().filter { it.isSystemApp }
+                        }
+                        if (visible.isEmpty()) {
+                            Spacer(Modifier.height(60.dp))
+                            Text(
+                                text = "没有符合条件的应用",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            )
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(visible, key = { it.packageName }) { app ->
+                                    AppRow(app = app)
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+
+        // 左下：安装 FAB（右下遥控 FAB 阶段 5 接入）
+        FloatingActionButton(
+            onClick = onOpenInstall,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(18.dp),
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = "安装 APK")
         }
     }
 }
