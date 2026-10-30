@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -123,8 +125,14 @@ fun RemoteScreen(onBack: () -> Unit) {
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-            Spacer(Modifier.height(8.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
@@ -135,33 +143,33 @@ fun RemoteScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onBackground,
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             ConnectionStatusBar(state = adbState, ip = adbIp)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
 
-            // 方向键十字 + OK
+            // ---- 上方：方向键十字 + 功能键（遥控按钮集中在上部） ----
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 RemoteKeyButton(label = "▲", onClick = { sendKey(RemoteOps.KEY_DPAD_UP) })
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(5.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RemoteKeyButton(label = "◀", onClick = { sendKey(RemoteOps.KEY_DPAD_LEFT) })
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     RemoteKeyButton(
                         label = "OK",
                         onClick = { sendKey(RemoteOps.KEY_DPAD_CENTER) },
                         isPrimary = true,
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     RemoteKeyButton(label = "▶", onClick = { sendKey(RemoteOps.KEY_DPAD_RIGHT) })
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(5.dp))
                 RemoteKeyButton(label = "▼", onClick = { sendKey(RemoteOps.KEY_DPAD_DOWN) })
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -186,7 +194,36 @@ fun RemoteScreen(onBack: () -> Unit) {
                 )
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
+            // 截屏按钮：位于输入框上方
+            Button(
+                onClick = {
+                    if (Build.VERSION.SDK_INT < 29 &&
+                        context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        permissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    } else {
+                        takeShot()
+                    }
+                },
+                enabled = connected && !screenBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (screenBusy) "处理中…" else "截屏并保存") }
+
+            message?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            // ---- 下方：文本输入沉底 ----
+            Spacer(Modifier.weight(1f))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -205,35 +242,8 @@ fun RemoteScreen(onBack: () -> Unit) {
                 ) { Text(if (sending) "发送中…" else "发送") }
             }
 
-            Spacer(Modifier.height(14.dp))
-            Button(
-                onClick = {
-                    if (Build.VERSION.SDK_INT < 29 &&
-                        context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        permissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    } else {
-                        takeShot()
-                    }
-                },
-                enabled = connected && !screenBusy,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (screenBusy) "处理中…" else "截屏并保存") }
-
-            message?.let {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                )
-            }
-
             if (!connected) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = "未连接电视，遥控功能不可用",
                     style = MaterialTheme.typography.bodyMedium,
