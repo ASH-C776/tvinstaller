@@ -1,0 +1,270 @@
+package com.tvinstaller.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tvinstaller.AppGraph
+import com.tvinstaller.adb.AdbState
+import com.tvinstaller.adb.AppRepository
+import com.tvinstaller.data.AppInfo
+import com.tvinstaller.ui.components.ConnectionStatusBar
+import com.tvinstaller.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.launch
+
+private enum class AppFilter(val label: String) {
+    All("全部"), ThirdParty("第三方"), System("系统"),
+}
+
+@Composable
+fun HomeScreen() {
+    val scope = rememberCoroutineScope()
+    val adbState by AppGraph.adb.state.collectAsState()
+    val adbIp by AppGraph.adb.currentIp.collectAsState()
+
+    var apps by rememberSaveable { mutableStateOf<List<AppInfo>?>(null) }
+    var filter by rememberSaveable { mutableStateOf(AppFilter.ThirdParty) }
+    var loading by rememberSaveable { mutableStateOf(false) }
+    var loadError by rememberSaveable { mutableStateOf<String?>(null) }
+    var ipInput by rememberSaveable { mutableStateOf("") }
+
+    fun loadApps() {
+        if (adbState != AdbState.Connected) return
+        loading = true
+        loadError = null
+        scope.launch {
+            val list = AppGraph.adb.withConnection { AppRepository.fetchAll(it) }
+            loading = false
+            if (list != null) {
+                apps = list
+            } else {
+                loadError = "应用列表加载失败，请检查连接"
+            }
+        }
+    }
+
+    // 启动时若有默认 IP 则自动连接
+    LaunchedEffect(Unit) {
+        val defaultIp = AppGraph.prefs.getDefaultIp()
+        if (defaultIp != null && adbState == AdbState.Disconnected) {
+            ipInput = defaultIp.ip
+            AppGraph.adb.connect(defaultIp.ip, defaultIp.port)
+        }
+    }
+
+    // 连接成功后自动加载
+    LaunchedEffect(adbState) {
+        if (adbState == AdbState.Connected && apps == null) {
+            ipInput = adbIp ?: ""
+            loadApps()
+        }
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "电视安装助手",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { loadApps() }, enabled = adbState == AdbState.Connected) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "刷新", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            ConnectionStatusBar(state = adbState, ip = adbIp)
+            Spacer(Modifier.height(10.dp))
+            // 临时连接入口（设置页完成后移除）
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = ipInput,
+                    onValueChange = { ipInput = it },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("电视 IP") },
+                    singleLine = true,
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    enabled = adbState != AdbState.Connecting,
+                    onClick = { scope.launch { AppGraph.adb.connect(ipInput.trim()) } },
+                ) { Text("连接") }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppFilter.entries.forEach { f ->
+                    FilterChip(
+                        selected = filter == f,
+                        onClick = { filter = f },
+                        label = { Text(f.label) },
+                    )
+                }
+                if (loading) {
+                    Spacer(Modifier.width(8.dp))
+                    Text("加载中…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterVertically))
+                }
+            }
+            if (loadError != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = loadError ?: "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            when {
+                apps == null && adbState != AdbState.Connected -> {
+                    Spacer(Modifier.height(60.dp))
+                    Text(
+                        text = "连接电视后自动加载应用列表",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
+                }
+                apps == null -> {
+                    Spacer(Modifier.height(60.dp))
+                    Text(
+                        text = if (loading) "正在加载应用列表…" else "暂无数据",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
+                }
+                else -> {
+                    val visible = when (filter) {
+                        AppFilter.All -> apps.orEmpty()
+                        AppFilter.ThirdParty -> apps.orEmpty().filter { !it.isSystemApp }
+                        AppFilter.System -> apps.orEmpty().filter { it.isSystemApp }
+                    }
+                    if (visible.isEmpty()) {
+                        Spacer(Modifier.height(60.dp))
+                        Text(
+                            text = "没有符合条件的应用",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            items(visible, key = { it.packageName }) { app ->
+                                AppRow(app = app)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRow(app: AppInfo) {
+    val dark = LocalIsDarkTheme.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(app = app)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = app.displayName,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = buildString {
+                    append(app.packageName)
+                    app.versionName?.let { append("  v$it") }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (app.isSystemApp) {
+            Text(
+                text = "系统",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (dark) Color(0xFFB7B1A6) else Color(0xFF8A8078),
+            )
+        }
+    }
+}
+
+/** 圆形占位图标：应用名首字符 */
+@Composable
+private fun AppIcon(app: AppInfo) {
+    val bg = if (app.isSystemApp) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val fg = if (app.isSystemApp) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .background(color = bg, shape = CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = app.displayName.take(1).uppercase(),
+            style = MaterialTheme.typography.titleMedium,
+            color = fg,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
