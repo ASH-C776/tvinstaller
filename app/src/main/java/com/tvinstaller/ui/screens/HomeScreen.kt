@@ -126,16 +126,7 @@ fun HomeScreen(onOpenInstall: () -> Unit) {
         }
     }
 
-    // 启动时若有默认 IP 则自动连接
-    LaunchedEffect(Unit) {
-        val defaultIp = AppGraph.prefs.getDefaultIp()
-        if (defaultIp != null && adbState == AdbState.Disconnected) {
-            ipInput = defaultIp.ip
-            AppGraph.adb.connect(defaultIp.ip, defaultIp.port)
-        }
-    }
-
-    // 连接成功后自动加载
+    // 连接成功后自动加载（自动连接已全局化：App 启动即在 Application 触发）
     LaunchedEffect(adbState) {
         if (adbState == AdbState.Connected && apps == null) {
             ipInput = adbIp ?: ""

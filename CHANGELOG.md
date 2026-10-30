@@ -25,3 +25,4 @@
 - ADB 应用管理封装 AppOps：打开（resolve-activity 解析启动页 + am start，失败回退 monkey）、卸载（pm uninstall）、禁用（pm disable-user --user 0，取代原计划 pm uninstall --user 0，语义等效且输出明确）、清缓存（pm clear）
 - 危险操作确认对话框（卸载/禁用/清缓存），操作结果即时反馈（成功绿/失败红），卸载成功自动刷新列表
 - 真机验证：第三方/系统弹层 UI、打开/卸载/禁用命令链路通过（手机 144）；pm clear 在 Android 15 上 shell 无 CLEAR_APP_USER_DATA 权限（ROM 限制），酷开电视行为留待阶段 7 验收
+- 自动连接全局化：启动自动连接从主页移至 Application 级（App 启动即连默认 IP，安装页/后续页面同样生效）
