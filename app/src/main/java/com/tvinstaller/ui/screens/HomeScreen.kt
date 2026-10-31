@@ -306,16 +306,24 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             FloatingActionButton(onClick = onOpenInstall) {
-                Icon(Icons.Filled.Add, contentDescription = "安装 APK")
+                Icon(
+                    Icons.Filled.Add,
+                    contentDescription = "安装 APK",
+                    modifier = Modifier.size(30.dp),
+                )
             }
             FloatingActionButton(onClick = onOpenRemote) {
-                RemoteControlIcon(modifier = Modifier.size(26.dp))
+                RemoteControlIcon(modifier = Modifier.size(30.dp))
             }
             FloatingActionButton(onClick = {
                 textMsg = null
                 textDialog = true
             }) {
-                Icon(Icons.Filled.Send, contentDescription = "发送文字到电视")
+                Icon(
+                    Icons.Filled.Send,
+                    contentDescription = "发送文字到电视",
+                    modifier = Modifier.size(30.dp),
+                )
             }
         }
     }
@@ -331,7 +339,7 @@ fun HomeScreen(
                         value = textInput,
                         onValueChange = { textInput = it },
                         singleLine = true,
-                        placeholder = { Text("输入要发送的文字（仅支持英文/数字/符号）") },
+                        placeholder = { Text("仅支持英文/数字/符号") },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { sendTextToTv() }),
                         modifier = Modifier.fillMaxWidth(),

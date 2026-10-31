@@ -111,7 +111,8 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                ips.forEach { entry ->
+                // 默认 IP 固定排最上方，其余保持添加顺序（稳定排序）
+                ips.sortedByDescending { it.isDefault }.forEach { entry ->
                     IpRow(
                         entry = entry,
                         connected = adbState == AdbState.Connected && adbIp == entry.ip,
