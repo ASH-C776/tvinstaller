@@ -139,7 +139,11 @@ fun RemoteScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        modifier = Modifier.size(32.dp),
+                    )
                 }
                 Text(
                     text = "遥控",
@@ -149,7 +153,7 @@ fun RemoteScreen(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(4.dp))
             ConnectionStatusBar(state = adbState, ip = adbIp)
-            // 截屏不常用：独立放在状态条下方、内容区左上角（S 档 24dp 图标，与顶栏操作区分）
+            // 截屏：图标与遥控页全部图标统一尺寸（32dp，不分档位）
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                 IconButton(
                     onClick = {
@@ -164,7 +168,7 @@ fun RemoteScreen(onBack: () -> Unit) {
                     },
                     enabled = connected && !screenBusy,
                 ) {
-                    CameraIcon(modifier = Modifier.size(24.dp))
+                    CameraIcon(modifier = Modifier.size(32.dp))
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -172,31 +176,31 @@ fun RemoteScreen(onBack: () -> Unit) {
             // ---- 上下弹性留白：按键组整体垂直居中，避免过于靠上不便操作 ----
             Spacer(Modifier.weight(1f))
 
-            // ---- 方向键十字（间距拉开，键位放大） ----
+            // ---- 方向键十字（间距拉开发散，键位放大） ----
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 RemoteKeyButton(label = "▲", onClick = { sendKey(RemoteOps.KEY_DPAD_UP) })
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RemoteKeyButton(label = "◀", onClick = { sendKey(RemoteOps.KEY_DPAD_LEFT) })
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(16.dp))
                     RemoteKeyButton(
                         label = "OK",
                         onClick = { sendKey(RemoteOps.KEY_DPAD_CENTER) },
                         color = MaterialTheme.colorScheme.secondary,
-                        size = 70.dp,
+                        size = 72.dp,
                     )
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(16.dp))
                     RemoteKeyButton(label = "▶", onClick = { sendKey(RemoteOps.KEY_DPAD_RIGHT) })
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
                 RemoteKeyButton(label = "▼", onClick = { sendKey(RemoteOps.KEY_DPAD_DOWN) })
             }
 
-            Spacer(Modifier.height(22.dp))
-            // ---- 功能键行：主页居中加大，返回/菜单对称（图标标志） ----
+            Spacer(Modifier.height(30.dp))
+            // ---- 功能键行：返回/主页/菜单三键同尺寸同高（往下一点），图标统一 32dp ----
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -206,6 +210,7 @@ fun RemoteScreen(onBack: () -> Unit) {
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                     onClick = { sendKey(RemoteOps.KEY_BACK) },
                     color = if (dark) DarkKeyPurple else LightKeyPurple,
+                    size = 70.dp,
                     modifier = Modifier.weight(1f),
                 )
                 RemoteKeyButton(
@@ -221,6 +226,7 @@ fun RemoteScreen(onBack: () -> Unit) {
                     icon = Icons.Filled.Menu,
                     onClick = { sendKey(RemoteOps.KEY_MENU) },
                     color = if (dark) DarkKeyBrick else LightKeyBrick,
+                    size = 70.dp,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -259,7 +265,7 @@ private fun RemoteKeyButton(
     icon: ImageVector? = null,
     onClick: () -> Unit,
     color: Color? = null,
-    size: Dp = 60.dp,
+    size: Dp = 64.dp,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -298,8 +304,8 @@ private fun RemoteKeyButton(
                     imageVector = icon,
                     contentDescription = label,
                     tint = Color.White,
-                    // M 档：功能键图标本体统一 28dp（与键大小无关，观感一致）
-                    modifier = Modifier.size(28.dp),
+                    // 图标统一 32dp：与截屏/顶栏返回同尺寸，不分档位
+                    modifier = Modifier.size(32.dp),
                 )
             } else {
                 Text(
