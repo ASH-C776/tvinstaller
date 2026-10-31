@@ -18,9 +18,9 @@
 
 ## 截图
 
-| 主页应用列表 | 安装页 | 应用详情 | 遥控页 | 设置页 |
-|---|---|---|---|---|
-| 待补充 | 待补充 | 待补充 | 待补充 | 待补充 |
+| 主页应用列表 | 应用详情 | 遥控页 | 设置页 |
+|---|---|---|---|
+| ![主页](screenshots/home.png) | ![应用详情](screenshots/detail.png) | ![遥控页](screenshots/remote.png) | ![设置页](screenshots/settings.png) |
 
 ## 快速开始
 

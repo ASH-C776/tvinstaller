@@ -1,14 +1,11 @@
 package com.tvinstaller.adb
 
-import android.util.Log
 import com.tvinstaller.data.AppInfo
 import dadb.AdbException
 import dadb.Dadb
 
 /** 通过 ADB 查询电视上的应用列表 */
 object AppRepository {
-
-    private const val TAG = "TVI_APPS"
 
     /**
      * 拉取全部应用：第三方 + 系统，附带应用名与版本号。
@@ -19,10 +16,8 @@ object AppRepository {
         val sysOut = dadb.shell("pm list packages -s").allOutput
         val thirdParty = parsePackages(thirdOut)
         val system = parsePackages(sysOut)
-        Log.d(TAG, "third.size=${thirdParty.size} system.size=${system.size} thirdRaw=${thirdOut.take(200)}")
 
         val meta = parseDumpsysMeta(dadb.shell("dumpsys package").allOutput)
-        Log.d(TAG, "meta.size=${meta.size}")
 
         return (thirdParty + system).distinct().map { pkg ->
             val m = meta[pkg]

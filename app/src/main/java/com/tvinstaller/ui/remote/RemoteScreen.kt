@@ -138,7 +138,19 @@ fun RemoteScreen(onBack: () -> Unit) {
         ) {
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // 截屏不常用，放顶栏左上角（自绘相机图标）
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                }
+                Text(
+                    text = "遥控",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            ConnectionStatusBar(state = adbState, ip = adbIp)
+            // 截屏不常用：独立放在状态条下方、内容区左上角（S 档 24dp 图标，与顶栏操作区分）
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                 IconButton(
                     onClick = {
                         if (Build.VERSION.SDK_INT < 29 &&
@@ -152,20 +164,10 @@ fun RemoteScreen(onBack: () -> Unit) {
                     },
                     enabled = connected && !screenBusy,
                 ) {
-                    CameraIcon(modifier = Modifier.size(26.dp))
+                    CameraIcon(modifier = Modifier.size(24.dp))
                 }
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                }
-                Text(
-                    text = "遥控",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
             }
             Spacer(Modifier.height(4.dp))
-            ConnectionStatusBar(state = adbState, ip = adbIp)
-            Spacer(Modifier.height(12.dp))
 
             // ---- 上下弹性留白：按键组整体垂直居中，避免过于靠上不便操作 ----
             Spacer(Modifier.weight(1f))
@@ -296,7 +298,8 @@ private fun RemoteKeyButton(
                     imageVector = icon,
                     contentDescription = label,
                     tint = Color.White,
-                    modifier = Modifier.size(size * 0.42f),
+                    // M 档：功能键图标本体统一 28dp（与键大小无关，观感一致）
+                    modifier = Modifier.size(28.dp),
                 )
             } else {
                 Text(

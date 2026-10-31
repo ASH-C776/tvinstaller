@@ -96,6 +96,26 @@ class AdbManager(private val appContext: Context) {
         }
     }
 
+    /**
+     * 心跳探测：发一条极轻量命令验证连接是否真实可用（无线 ADB 空闲会静默掉线）。
+     * 成功返回 true；失败则关闭会话并同步状态为未连接（颜色立即变灰，不再保留假绿色）。
+     */
+    suspend fun ping(): Boolean {
+        val d = dadb ?: return false
+        return withContext(Dispatchers.IO) {
+            try {
+                d.shell("echo ok")
+                true
+            } catch (e: AdbException) {
+                runCatching { d.close() }
+                dadb = null
+                _state.value = AdbState.Disconnected
+                _error.value = "连接已断开（${e.message ?: "网络异常"}）"
+                false
+            }
+        }
+    }
+
     private sealed interface ConnectResult {
         data class Ok(val dadb: Dadb) : ConnectResult
         data object Auth : ConnectResult
