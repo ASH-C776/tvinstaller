@@ -4,16 +4,25 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 电视屏幕 -->
+    <!-- 电视屏幕（白色圆角矩形） -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M30,34 h48 a4,4 0 0 1 4,4 v26 a4,4 0 0 1 -4,4 h-48 a4,4 0 0 1 -4,-4 v-26 a4,4 0 0 1 4,-4 z" />
-    <!-- 屏幕高光 -->
+    <!-- 屏内镂空字母 TV（背景蓝色线条，圆头描边） -->
     <path
-        android:fillColor="#B8D0E4"
-        android:pathData="M34,38 h40 v6 h-40 z" />
-    <!-- 支架 -->
+        android:strokeColor="#3D5A80"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M41,44 H67 M54,44 V63 M45,58 L54,67 L63,58" />
+    <!-- 绿色状态点（已连接/装好） -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M49,68 v5 h-7 l-3,4 h30 l-3,-4 h-7 v-5 z" />
+        android:fillColor="#7FD1A5"
+        android:pathData="M70,60.5 m-4.5,0 a4.5,4.5 0 1 1 9,0 a4.5,4.5 0 1 1 -9,0" />
+    <!-- 电视脚（细线） -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M47,70 V77 M61,70 V77 M43,77 H65" />
 </vector>

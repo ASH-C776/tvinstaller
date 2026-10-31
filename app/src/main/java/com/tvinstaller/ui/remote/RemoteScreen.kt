@@ -320,7 +320,8 @@ private fun CameraIcon(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val sw = w * 0.08f
+        // 线宽与 Material 图标（24dp 内 2dp ≈ 0.083w）一致，保证与功能键图标观感统一
+        val sw = w * 0.075f
         // 机身
         drawRoundRect(
             color = color,
@@ -340,7 +341,7 @@ private fun CameraIcon(modifier: Modifier = Modifier) {
         // 镜头
         drawCircle(
             color = color,
-            radius = w * 0.11f,
+            radius = w * 0.10f,
             center = Offset(w * 0.5f, h * 0.55f),
             style = Stroke(width = sw),
         )

@@ -1,4 +1,4 @@
-# 电视安装助手（TVInstaller）
+# TV助手（TVInstaller）
 
 通过局域网 **无线 ADB** 给 Android 电视一键安装 APK 的 Android 工具应用。
 不需要电脑、不需要 root、不需要 USB 连接——装好电视端 ADB 后，手机在同一局域网内即可安装应用、管理应用、遥控操作。
