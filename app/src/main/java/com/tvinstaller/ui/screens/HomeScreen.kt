@@ -107,6 +107,11 @@ fun HomeScreen(
     fun sendTextToTv() {
         val t = textInput.trim()
         if (t.isEmpty() || adbState != AdbState.Connected || textSending) return
+        // Android input text 仅支持 ASCII：中文等非 ASCII 会触发系统层 NPE（实测 exit=255）
+        if (!t.all { it.code in 0x20..0x7E }) {
+            textMsg = "电视端输入只支持英文/数字/符号，暂不支持中文"
+            return
+        }
         textSending = true
         textMsg = null
         scope.launch {
@@ -326,7 +331,7 @@ fun HomeScreen(
                         value = textInput,
                         onValueChange = { textInput = it },
                         singleLine = true,
-                        placeholder = { Text("输入要发送的文字") },
+                        placeholder = { Text("输入要发送的文字（仅支持英文/数字/符号）") },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { sendTextToTv() }),
                         modifier = Modifier.fillMaxWidth(),
