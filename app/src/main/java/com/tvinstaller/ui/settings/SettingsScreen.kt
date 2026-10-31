@@ -3,6 +3,7 @@ package com.tvinstaller.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -209,7 +210,7 @@ fun SettingsScreen(
     }
 }
 
-/** 单条 IP 行：默认徽标 + 连接/设为默认/删除 */
+/** 单条 IP 行：信息 + 默认列（默认徽标/设默认按钮同位对齐）+ 连接 + 删除 */
 @Composable
 private fun IpRow(
     entry: IpEntry,
@@ -228,53 +229,54 @@ private fun IpRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // 信息列
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = entry.ip,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                if (entry.isDefault) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "默认",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier
-                            .background(
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = RoundedCornerShape(4.dp),
-                            )
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                    )
-                }
-                if (connected) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "已连接",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier
-                            .background(
-                                color = MaterialTheme.colorScheme.secondary,
-                                shape = RoundedCornerShape(4.dp),
-                            )
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                    )
-                }
-            }
+            Text(
+                text = entry.ip,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
             Text(
                 text = "端口 ${entry.port}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(onClick = onConnect) { Text("连接") }
-        if (!entry.isDefault) {
-            TextButton(onClick = onSetDefault) { Text("设默认") }
+        // 默认列：默认项显示「默认」徽标，非默认项显示「设默认」按钮——同一列对齐
+        Box(
+            modifier = Modifier.width(84.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (entry.isDefault) {
+                Text(
+                    text = "默认",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .background(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(4.dp),
+                        )
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            } else {
+                TextButton(onClick = onSetDefault) { Text("设默认") }
+            }
         }
-        TextButton(onClick = onDelete) { Text("删除") }
+        // 连接列
+        Box(
+            modifier = Modifier.width(76.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            TextButton(onClick = onConnect) { Text("连接") }
+        }
+        // 删除列
+        Box(
+            modifier = Modifier.width(76.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            TextButton(onClick = onDelete) { Text("删除") }
+        }
     }
 }
