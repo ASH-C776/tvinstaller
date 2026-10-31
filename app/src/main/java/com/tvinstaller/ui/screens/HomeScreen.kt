@@ -1,5 +1,6 @@
 package com.tvinstaller.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,10 +19,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,8 +48,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tvinstaller.AppGraph
@@ -54,6 +61,7 @@ import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.AppOps
 import com.tvinstaller.adb.AppOpResult
 import com.tvinstaller.adb.AppRepository
+import com.tvinstaller.adb.RemoteOps
 import com.tvinstaller.data.AppInfo
 import com.tvinstaller.ui.appdetail.AppDetailSheet
 import com.tvinstaller.ui.components.AppIcon
@@ -89,6 +97,30 @@ fun HomeScreen(
     var busy by remember { mutableStateOf(false) }
     var opResult by remember { mutableStateOf<AppOpResult?>(null) }
     var pendingAction by remember { mutableStateOf<AppManageAction?>(null) }
+
+    // 文字发送弹窗状态
+    var textDialog by remember { mutableStateOf(false) }
+    var textInput by rememberSaveable { mutableStateOf("") }
+    var textSending by remember { mutableStateOf(false) }
+    var textMsg by remember { mutableStateOf<String?>(null) }
+
+    fun sendTextToTv() {
+        val t = textInput.trim()
+        if (t.isEmpty() || adbState != AdbState.Connected || textSending) return
+        textSending = true
+        textMsg = null
+        scope.launch {
+            val ok = AppGraph.adb.withConnection { RemoteOps.inputText(it, t) } == true
+            textSending = false
+            if (ok) {
+                textInput = ""
+                textDialog = false
+                textMsg = null
+            } else {
+                textMsg = "发送失败，请检查连接"
+            }
+        }
+    }
 
     fun loadApps() {
         if (adbState != AdbState.Connected) return
@@ -260,27 +292,75 @@ fun HomeScreen(
             }
         }
 
-        // 左下：安装 FAB
-        FloatingActionButton(
-            onClick = onOpenInstall,
+        // 底部操作区：三个悬浮图标靠左从左到右排列（安装 / 遥控 / 发送文字）
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .navigationBarsPadding()
-                .padding(18.dp),
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(Icons.Filled.Add, contentDescription = "安装 APK")
+            FloatingActionButton(onClick = onOpenInstall) {
+                Icon(Icons.Filled.Add, contentDescription = "安装 APK")
+            }
+            FloatingActionButton(onClick = onOpenRemote) {
+                RemoteControlIcon(modifier = Modifier.size(26.dp))
+            }
+            FloatingActionButton(onClick = {
+                textMsg = null
+                textDialog = true
+            }) {
+                Icon(Icons.Filled.Send, contentDescription = "发送文字到电视")
+            }
         }
+    }
 
-        // 右下：遥控 FAB（与安装按钮同尺寸同风格，简约图标）
-        FloatingActionButton(
-            onClick = onOpenRemote,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(18.dp),
-        ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = "遥控")
-        }
+    // 发送文字到电视弹窗
+    if (textDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!textSending) textDialog = false },
+            title = { Text("发送文字到电视") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = textInput,
+                        onValueChange = { textInput = it },
+                        singleLine = true,
+                        placeholder = { Text("输入要发送的文字") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { sendTextToTv() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (adbState != AdbState.Connected) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "未连接电视，无法发送",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    textMsg?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { sendTextToTv() },
+                    enabled = !textSending &&
+                        adbState == AdbState.Connected &&
+                        textInput.isNotBlank(),
+                ) { Text(if (textSending) "发送中…" else "发送") }
+            },
+            dismissButton = {
+                TextButton(onClick = { textDialog = false }) { Text("取消") }
+            },
+        )
     }
 
     // 应用详情底部弹层
@@ -381,5 +461,40 @@ private fun AppRow(app: AppInfo, onClick: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** 简约遥控器图标：圆角矩形机身 + 电源指示灯 + 方向确认区（Canvas 绘制，不依赖图标库） */
+@Composable
+private fun RemoteControlIcon(modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onPrimaryContainer
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        // 机身
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.24f, h * 0.16f),
+            size = Size(w * 0.52f, h * 0.68f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+        )
+        // 顶部电源指示灯（红点）
+        drawCircle(
+            color = Color(0xFFE5484D),
+            radius = w * 0.035f,
+            center = Offset(w * 0.5f, h * 0.26f),
+        )
+        // 中部方向环
+        drawCircle(
+            color = color.copy(alpha = 0.55f),
+            radius = w * 0.12f,
+            center = Offset(w * 0.5f, h * 0.52f),
+        )
+        // 中心确认点
+        drawCircle(
+            color = color,
+            radius = w * 0.04f,
+            center = Offset(w * 0.5f, h * 0.52f),
+        )
     }
 }

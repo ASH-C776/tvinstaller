@@ -19,20 +19,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,8 +77,6 @@ fun RemoteScreen(onBack: () -> Unit) {
     val adbIp by AppGraph.adb.currentIp.collectAsState()
     val dark = LocalIsDarkTheme.current
 
-    var textInput by rememberSaveable { mutableStateOf("") }
-    var sending by rememberSaveable { mutableStateOf(false) }
     var screenBusy by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -94,17 +88,6 @@ fun RemoteScreen(onBack: () -> Unit) {
             val ok = AppGraph.adb.withConnection { RemoteOps.keyEvent(it, code) } == true
             screenBusy = false
             message = if (ok) null else "按键发送失败，请检查连接"
-        }
-    }
-
-    fun sendText() {
-        val t = textInput.trim()
-        if (t.isEmpty() || !connected || sending) return
-        sending = true
-        scope.launch {
-            val ok = AppGraph.adb.withConnection { RemoteOps.inputText(it, t) } == true
-            sending = false
-            message = if (ok) "已发送：$t" else "文本发送失败，请检查连接"
         }
     }
 
@@ -136,153 +119,118 @@ fun RemoteScreen(onBack: () -> Unit) {
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        // 外层 Box：imePadding 使键盘弹出时悬浮输入行跟随上移，不再被输入法遮挡
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .imePadding(),
+                .padding(horizontal = 20.dp),
         ) {
-            // ---- 遥控内容区（方向键/功能键/截屏） ----
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                }
+                Text(
+                    text = "遥控",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            ConnectionStatusBar(state = adbState, ip = adbIp)
+            Spacer(Modifier.height(12.dp))
+
+            // ---- 上下弹性留白：按键组整体垂直居中，避免过于靠上不便操作 ----
+            Spacer(Modifier.weight(1f))
+
+            // ---- 方向键十字 ----
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(4.dp))
+                RemoteKeyButton(label = "▲", onClick = { sendKey(RemoteOps.KEY_DPAD_UP) })
+                Spacer(Modifier.height(5.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                    Text(
-                        text = "遥控",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                ConnectionStatusBar(state = adbState, ip = adbIp)
-                Spacer(Modifier.height(12.dp))
-
-                // ---- 上方：方向键十字 + 功能键（遥控按钮集中在上部） ----
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    RemoteKeyButton(label = "▲", onClick = { sendKey(RemoteOps.KEY_DPAD_UP) })
-                    Spacer(Modifier.height(5.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RemoteKeyButton(label = "◀", onClick = { sendKey(RemoteOps.KEY_DPAD_LEFT) })
-                        Spacer(Modifier.width(5.dp))
-                        RemoteKeyButton(
-                            label = "OK",
-                            onClick = { sendKey(RemoteOps.KEY_DPAD_CENTER) },
-                            isPrimary = true,
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        RemoteKeyButton(label = "▶", onClick = { sendKey(RemoteOps.KEY_DPAD_RIGHT) })
-                    }
-                    Spacer(Modifier.height(5.dp))
-                    RemoteKeyButton(label = "▼", onClick = { sendKey(RemoteOps.KEY_DPAD_DOWN) })
-                }
-
-                Spacer(Modifier.height(14.dp))
-                // 功能键行：返回 / 主页 / 菜单 / 截屏（截屏不再独占一行）
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                    RemoteKeyButton(label = "◀", onClick = { sendKey(RemoteOps.KEY_DPAD_LEFT) })
+                    Spacer(Modifier.width(5.dp))
                     RemoteKeyButton(
-                        label = "返回",
-                        onClick = { sendKey(RemoteOps.KEY_BACK) },
-                        color = if (dark) DarkKeyPurple else LightKeyPurple,
-                        modifier = Modifier.weight(1f),
+                        label = "OK",
+                        onClick = { sendKey(RemoteOps.KEY_DPAD_CENTER) },
+                        isPrimary = true,
                     )
-                    RemoteKeyButton(
-                        label = "主页",
-                        onClick = { sendKey(RemoteOps.KEY_HOME) },
-                        color = if (dark) DarkKeyTeal else LightKeyTeal,
-                        modifier = Modifier.weight(1f),
-                    )
-                    RemoteKeyButton(
-                        label = "菜单",
-                        onClick = { sendKey(RemoteOps.KEY_MENU) },
-                        color = if (dark) DarkKeyBrick else LightKeyBrick,
-                        modifier = Modifier.weight(1f),
-                    )
-                    RemoteKeyButton(
-                        label = "截屏",
-                        onClick = {
-                            if (Build.VERSION.SDK_INT < 29 &&
-                                context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-                                PackageManager.PERMISSION_GRANTED
-                            ) {
-                                permissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            } else {
-                                takeShot()
-                            }
-                        },
-                        color = if (dark) DarkKeyBlue else LightKeyBlue,
-                        enabled = connected && !screenBusy,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Spacer(Modifier.width(5.dp))
+                    RemoteKeyButton(label = "▶", onClick = { sendKey(RemoteOps.KEY_DPAD_RIGHT) })
                 }
-
-                if (!connected) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = "未连接电视，遥控功能不可用",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                Spacer(Modifier.height(5.dp))
+                RemoteKeyButton(label = "▼", onClick = { sendKey(RemoteOps.KEY_DPAD_DOWN) })
             }
 
-            // ---- 悬浮输入行：浮在遥控内容上层，宽度随输入文字自适应 ----
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+            Spacer(Modifier.height(14.dp))
+            // ---- 功能键行：返回 / 主页 / 菜单 / 截屏 ----
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                message?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    // 输入框宽度随文本增长：每字约 15dp，下限 200dp，上限 230dp（手机屏宽约 360-410dp，需给发送按钮留位）
-                    val inputWidth = ((textInput.length + 3) * 15).dp.coerceIn(200.dp, 230.dp)
-                    OutlinedTextField(
-                        value = textInput,
-                        onValueChange = { textInput = it },
-                        modifier = Modifier
-                            .width(inputWidth)
-                            .height(56.dp),
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Button(
-                        onClick = { sendText() },
-                        enabled = connected && !sending && textInput.isNotBlank(),
-                        modifier = Modifier.height(56.dp),
-                    ) { Text(if (sending) "发送中…" else "发送") }
-                }
+                RemoteKeyButton(
+                    label = "返回",
+                    onClick = { sendKey(RemoteOps.KEY_BACK) },
+                    color = if (dark) DarkKeyPurple else LightKeyPurple,
+                    modifier = Modifier.weight(1f),
+                )
+                RemoteKeyButton(
+                    label = "主页",
+                    onClick = { sendKey(RemoteOps.KEY_HOME) },
+                    color = if (dark) DarkKeyTeal else LightKeyTeal,
+                    modifier = Modifier.weight(1f),
+                )
+                RemoteKeyButton(
+                    label = "菜单",
+                    onClick = { sendKey(RemoteOps.KEY_MENU) },
+                    color = if (dark) DarkKeyBrick else LightKeyBrick,
+                    modifier = Modifier.weight(1f),
+                )
+                RemoteKeyButton(
+                    label = "截屏",
+                    onClick = {
+                        if (Build.VERSION.SDK_INT < 29 &&
+                            context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            permissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        } else {
+                            takeShot()
+                        }
+                    },
+                    color = if (dark) DarkKeyBlue else LightKeyBlue,
+                    enabled = connected && !screenBusy,
+                    modifier = Modifier.weight(1f),
+                )
             }
+
+            Spacer(Modifier.weight(1f))
+
+            if (!connected) {
+                Text(
+                    text = "未连接电视，遥控功能不可用",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            message?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
