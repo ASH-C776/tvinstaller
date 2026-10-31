@@ -21,10 +21,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -271,15 +271,15 @@ fun HomeScreen(
             Icon(Icons.Filled.Add, contentDescription = "安装 APK")
         }
 
-        // 右下：遥控 FAB
-        ExtendedFloatingActionButton(
+        // 右下：遥控 FAB（与安装按钮同尺寸同风格，简约图标）
+        FloatingActionButton(
             onClick = onOpenRemote,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(18.dp),
         ) {
-            Text("遥控")
+            Icon(Icons.Filled.PlayArrow, contentDescription = "遥控")
         }
     }
 

@@ -4,8 +4,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -49,9 +57,11 @@ import com.tvinstaller.AppGraph
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.RemoteOps
 import com.tvinstaller.ui.components.ConnectionStatusBar
+import com.tvinstaller.ui.theme.DarkKeyBlue
 import com.tvinstaller.ui.theme.DarkKeyBrick
 import com.tvinstaller.ui.theme.DarkKeyPurple
 import com.tvinstaller.ui.theme.DarkKeyTeal
+import com.tvinstaller.ui.theme.LightKeyBlue
 import com.tvinstaller.ui.theme.LightKeyBrick
 import com.tvinstaller.ui.theme.LightKeyPurple
 import com.tvinstaller.ui.theme.LightKeyTeal
@@ -178,6 +188,7 @@ fun RemoteScreen(onBack: () -> Unit) {
                 }
 
                 Spacer(Modifier.height(14.dp))
+                // 功能键行：返回 / 主页 / 菜单 / 截屏（截屏不再独占一行）
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -200,24 +211,23 @@ fun RemoteScreen(onBack: () -> Unit) {
                         color = if (dark) DarkKeyBrick else LightKeyBrick,
                         modifier = Modifier.weight(1f),
                     )
+                    RemoteKeyButton(
+                        label = "截屏",
+                        onClick = {
+                            if (Build.VERSION.SDK_INT < 29 &&
+                                context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                                PackageManager.PERMISSION_GRANTED
+                            ) {
+                                permissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            } else {
+                                takeShot()
+                            }
+                        },
+                        color = if (dark) DarkKeyBlue else LightKeyBlue,
+                        enabled = connected && !screenBusy,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-
-                Spacer(Modifier.height(14.dp))
-                // 截屏按钮：位于输入框上方
-                Button(
-                    onClick = {
-                        if (Build.VERSION.SDK_INT < 29 &&
-                            context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-                            PackageManager.PERMISSION_GRANTED
-                        ) {
-                            permissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        } else {
-                            takeShot()
-                        }
-                    },
-                    enabled = connected && !screenBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (screenBusy) "处理中…" else "截屏并保存") }
 
                 if (!connected) {
                     Spacer(Modifier.height(12.dp))
@@ -261,7 +271,7 @@ fun RemoteScreen(onBack: () -> Unit) {
                         onValueChange = { textInput = it },
                         modifier = Modifier
                             .width(inputWidth)
-                            .height(48.dp),
+                            .height(56.dp),
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge,
                     )
@@ -269,7 +279,7 @@ fun RemoteScreen(onBack: () -> Unit) {
                     Button(
                         onClick = { sendText() },
                         enabled = connected && !sending && textInput.isNotBlank(),
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(56.dp),
                     ) { Text(if (sending) "发送中…" else "发送") }
                 }
             }
@@ -277,23 +287,44 @@ fun RemoteScreen(onBack: () -> Unit) {
     }
 }
 
-/** 遥控圆形按键 */
+/** 遥控圆形按键：按下缩放动效 + 触觉震动反馈 */
 @Composable
 private fun RemoteKeyButton(
     label: String,
     onClick: () -> Unit,
     isPrimary: Boolean = false,
     color: Color? = null,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val bg = color ?: if (isPrimary) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "keyScale",
+    )
+    val haptic = LocalHapticFeedback.current
     Surface(
         shape = CircleShape,
         color = bg,
         modifier = modifier
             .height(if (isPrimary) 64.dp else 56.dp)
             .width(if (isPrimary) 64.dp else 56.dp)
-            .clickable(onClick = onClick),
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onClick()
+                },
+            ),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
