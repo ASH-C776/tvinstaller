@@ -52,6 +52,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -352,6 +353,15 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
+                    // 酷开搜索框等电视输入界面键盘仅有字母数字键位，特殊字符（. : / 等）可能显示异常
+                    if (textInput.any { !(it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9') }) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "提示：电视部分输入框仅支持字母数字，特殊字符可能显示异常",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     textMsg?.let {
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -477,37 +487,40 @@ private fun AppRow(app: AppInfo, onClick: () -> Unit) {
     }
 }
 
-/** 简约遥控器图标：圆角矩形机身 + 电源指示灯 + 方向确认区（Canvas 绘制，不依赖图标库） */
+/** 简约遥控器图标（线条风格，与底部其他 Material 图标观感统一）：描边机身 + 电源灯 + 方向环 */
 @Composable
 private fun RemoteControlIcon(modifier: Modifier = Modifier) {
     val color = MaterialTheme.colorScheme.onPrimaryContainer
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        // 机身
+        val strokeW = w * 0.055f
+        // 机身：描边圆角矩形
         drawRoundRect(
             color = color,
-            topLeft = Offset(w * 0.24f, h * 0.16f),
-            size = Size(w * 0.52f, h * 0.68f),
+            topLeft = Offset(w * 0.24f, h * 0.15f),
+            size = Size(w * 0.52f, h * 0.7f),
             cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+            style = Stroke(width = strokeW),
         )
-        // 顶部电源指示灯（红点）
+        // 顶部电源指示灯（小圆点）
         drawCircle(
-            color = Color(0xFFE5484D),
-            radius = w * 0.035f,
+            color = color,
+            radius = w * 0.028f,
             center = Offset(w * 0.5f, h * 0.26f),
         )
-        // 中部方向环
+        // 中部方向环：描边圆
         drawCircle(
-            color = color.copy(alpha = 0.55f),
-            radius = w * 0.12f,
-            center = Offset(w * 0.5f, h * 0.52f),
+            color = color,
+            radius = w * 0.11f,
+            center = Offset(w * 0.5f, h * 0.53f),
+            style = Stroke(width = strokeW),
         )
         // 中心确认点
         drawCircle(
             color = color,
-            radius = w * 0.04f,
-            center = Offset(w * 0.5f, h * 0.52f),
+            radius = w * 0.035f,
+            center = Offset(w * 0.5f, h * 0.53f),
         )
     }
 }
