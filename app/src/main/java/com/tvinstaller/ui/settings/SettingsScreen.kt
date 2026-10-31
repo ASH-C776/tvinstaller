@@ -1,6 +1,7 @@
 package com.tvinstaller.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,11 +13,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,7 +30,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -115,7 +119,6 @@ fun SettingsScreen(
                 ips.sortedByDescending { it.isDefault }.forEach { entry ->
                     IpRow(
                         entry = entry,
-                        connected = adbState == AdbState.Connected && adbIp == entry.ip,
                         onConnect = { connect(entry) },
                         onSetDefault = {
                             AppGraph.prefs.setDefaultIp(entry.ip, entry.port)
@@ -213,11 +216,10 @@ fun SettingsScreen(
     }
 }
 
-/** 单条 IP 行：信息 + 默认列（默认徽标/设默认按钮同位对齐）+ 连接 + 删除 */
+/** 单条 IP 行：默认圈（点击设为默认，默认项圈内实心点）+ IP:端口 一行 + 连接/删除图标 */
 @Composable
 private fun IpRow(
     entry: IpEntry,
-    connected: Boolean,
     onConnect: () -> Unit,
     onSetDefault: () -> Unit,
     onDelete: () -> Unit,
@@ -232,54 +234,54 @@ private fun IpRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 信息列
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.ip,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = "端口 ${entry.port}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        // 默认列：默认项显示「默认」徽标，非默认项显示「设默认」按钮——同一列对齐
+        // 默认圈：点击设为默认；默认项圈内出现实心点
         Box(
-            modifier = Modifier.width(84.dp),
+            modifier = Modifier
+                .size(36.dp)
+                .border(
+                    width = 1.5.dp,
+                    color = if (entry.isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    shape = CircleShape,
+                )
+                .clickable(onClick = onSetDefault),
             contentAlignment = Alignment.Center,
         ) {
             if (entry.isDefault) {
-                Text(
-                    text = "默认",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                Box(
                     modifier = Modifier
-                        .background(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(4.dp),
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .size(12.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape),
                 )
-            } else {
-                TextButton(onClick = onSetDefault) { Text("设默认") }
             }
         }
-        // 连接列
-        Box(
-            modifier = Modifier.width(76.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            TextButton(onClick = onConnect) { Text("连接") }
+        Spacer(Modifier.width(12.dp))
+        // 信息列：IP 与端口一行完整显示
+        Text(
+            text = "${entry.ip}:${entry.port}",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 4.dp),
+        )
+        // 连接（图标）
+        IconButton(onClick = onConnect) {
+            Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = "连接",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp),
+            )
         }
-        // 删除列
-        Box(
-            modifier = Modifier.width(76.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            TextButton(onClick = onDelete) { Text("删除") }
+        // 删除（图标）
+        IconButton(onClick = onDelete) {
+            Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = "删除",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }
