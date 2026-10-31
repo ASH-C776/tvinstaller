@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import com.tvinstaller.adb.AdbState
 import com.tvinstaller.ui.components.BottomNavBar
 import com.tvinstaller.ui.components.BottomNavBarHeight
 import com.tvinstaller.ui.components.NavItem
@@ -35,13 +34,6 @@ import com.tvinstaller.ui.screens.AppsScreen
 import com.tvinstaller.ui.settings.SettingsScreen
 import com.tvinstaller.ui.theme.ThemeMode
 import com.tvinstaller.ui.theme.TVInstallerTheme
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 private enum class ScreenName { HOME, APPS, SETTINGS }
 
@@ -61,10 +53,6 @@ private fun MainActivity.detectDarkMode(): Boolean = when (ThemeMode.from(AppGra
 
 class MainActivity : ComponentActivity() {
 
-    /** 前台心跳：验证连接真实可用（无线 ADB 空闲会静默掉线，仅靠 connect 成功不可信） */
-    private val heartbeatScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var heartbeatJob: Job? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 沉浸式：内容延伸至状态栏/导航栏，由各页面自行 padding（时间不再被顶栏遮挡）
@@ -73,12 +61,13 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { detectDarkMode() },
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { detectDarkMode() },
         )
-        // 前台心跳：App 可见时每 15s 探测一次，掉线立即置未连接并自动重连一次
+        // 前台保活：回到前台立即探活一次（不等心跳周期），之后 5s 一次；掉线自动退避重连。
+        // 退到后台即停，避免后台耗电与无意义重连。
         lifecycle.addObserver(object : LifecycleEventObserver {
             override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
                 when (event) {
-                    Lifecycle.Event.ON_START -> startHeartbeat()
-                    Lifecycle.Event.ON_STOP -> stopHeartbeat()
+                    Lifecycle.Event.ON_START -> AppGraph.adb.startKeeper()
+                    Lifecycle.Event.ON_STOP -> AppGraph.adb.stopKeeper()
                     else -> {}
                 }
             }
@@ -131,27 +120,5 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    /** 前台心跳循环：仅当状态为 Connected 时探测；失败即转未连接并自动重连一次 */
-    private fun startHeartbeat() {
-        stopHeartbeat()
-        heartbeatJob = heartbeatScope.launch {
-            while (isActive) {
-                delay(15_000)
-                if (AppGraph.adb.state.value != AdbState.Connected) continue
-                if (!AppGraph.adb.ping()) {
-                    // 掉线：自动重连一次（RSA 已授权过，局域网内通常秒回）
-                    val ip = AppGraph.adb.currentIp.value ?: continue
-                    val port = AppGraph.prefs.getIps().firstOrNull { it.ip == ip }?.port ?: 5555
-                    AppGraph.adb.connect(ip, port)
-                }
-            }
-        }
-    }
-
-    private fun stopHeartbeat() {
-        heartbeatJob?.cancel()
-        heartbeatJob = null
     }
 }

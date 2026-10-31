@@ -65,6 +65,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val adbState by AppGraph.adb.state.collectAsState()
     val adbIp by AppGraph.adb.currentIp.collectAsState()
+    val retryCount by AppGraph.adb.retryCount.collectAsState()
 
     var ips by remember { mutableStateOf(AppGraph.prefs.getIps()) }
     var ipInput by rememberSaveable { mutableStateOf("") }
@@ -100,7 +101,12 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(6.dp))
-            ConnectionStatusBar(state = adbState, ip = adbIp)
+            ConnectionStatusBar(
+                state = adbState,
+                ip = adbIp,
+                retryCount = retryCount,
+                onRetry = { AppGraph.adb.retryNow() },
+            )
             Spacer(Modifier.height(18.dp))
 
             Text(

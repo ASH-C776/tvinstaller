@@ -94,6 +94,7 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
     val context = LocalContext.current
     val adbState by AppGraph.adb.state.collectAsState()
     val adbIp by AppGraph.adb.currentIp.collectAsState()
+    val retryCount by AppGraph.adb.retryCount.collectAsState()
     val dark = LocalIsDarkTheme.current
 
     var screenBusy by rememberSaveable { mutableStateOf(false) }
@@ -101,17 +102,26 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
 
     val connected = adbState == AdbState.Connected
     fun sendKey(code: Int) {
-        if (!connected || screenBusy) return
+        if (!connected) {
+            // 未连接时也给明确反馈，而不是静默无响应
+            message = "未连接电视，点顶部状态条可立即重试"
+            return
+        }
+        if (screenBusy) return
         screenBusy = true
         scope.launch {
             val ok = AppGraph.adb.withConnection { RemoteOps.keyEvent(it, code) } == true
             screenBusy = false
-            message = if (ok) null else "按键发送失败，请检查连接"
+            message = if (ok) null else "按键发送失败，连接可能已断开"
         }
     }
 
     fun takeShot() {
-        if (!connected || screenBusy) return
+        if (!connected) {
+            message = "未连接电视，点顶部状态条可立即重试"
+            return
+        }
+        if (screenBusy) return
         screenBusy = true
         message = null
         scope.launch {
@@ -173,7 +183,12 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 }
             }
             Spacer(Modifier.height(2.dp))
-            ConnectionStatusBar(state = adbState, ip = adbIp)
+            ConnectionStatusBar(
+                state = adbState,
+                ip = adbIp,
+                retryCount = retryCount,
+                onRetry = { AppGraph.adb.retryNow() },
+            )
             Spacer(Modifier.height(4.dp))
 
             // ---- 上下弹性留白：按键组整体垂直居中，避免过于靠上不便操作 ----

@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,10 +66,11 @@ fun AppsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val adbState by AppGraph.adb.state.collectAsState()
     val adbIp by AppGraph.adb.currentIp.collectAsState()
+    val retryCount by AppGraph.adb.retryCount.collectAsState()
 
     // 注意：apps 不能用 rememberSaveable——AppInfo 非 Parcelable，onStop 保存状态会崩溃
-    // 列表缓存：启动直接显示上次拉取的列表（同一台电视）；切换电视后自动失效并重拉；点刷新手动重拉
-    var apps by remember { mutableStateOf(AppGraph.prefs.getCachedApps()) }
+    // 不做持久化缓存：每次进入本页都现拉一份（电视上装了什么就显示什么），拉取期间显示加载态
+    var apps by remember { mutableStateOf<List<AppInfo>?>(null) }
     var filter by rememberSaveable { mutableStateOf(AppFilter.ThirdParty) }
     var loading by rememberSaveable { mutableStateOf(false) }
     var loadError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -80,7 +82,11 @@ fun AppsScreen(onBack: () -> Unit) {
     var pendingAction by remember { mutableStateOf<AppManageAction?>(null) }
 
     fun loadApps() {
-        if (adbState != AdbState.Connected) return
+        if (loading) return
+        if (AppGraph.adb.state.value != AdbState.Connected) {
+            loadError = "电视未连接，连上后会自动加载"
+            return
+        }
         loading = true
         loadError = null
         scope.launch {
@@ -88,10 +94,8 @@ fun AppsScreen(onBack: () -> Unit) {
             loading = false
             if (list != null) {
                 apps = list
-                AppGraph.prefs.saveCachedApps(list)
-                AppGraph.prefs.saveCachedAppsIp(adbIp)
             } else {
-                loadError = "应用列表加载失败，请检查连接"
+                loadError = "拉取应用列表失败，请检查连接后重试"
             }
         }
     }
@@ -126,18 +130,14 @@ fun AppsScreen(onBack: () -> Unit) {
         }
     }
 
-    // 首次进入：无缓存且连接成功时自动拉取；已有缓存则不打扰（点刷新才重拉）
+    // 进页面就拉：已连接立即拉取；断线/重连中则等连上后自动拉（每次进入都重新载入，不用旧数据）
     LaunchedEffect(adbState) {
-        if (adbState == AdbState.Connected && apps == null) {
-            loadApps()
-        }
-    }
-
-    // 切换电视（当前 IP 与缓存来源 IP 不符）时清空列表，触发重新拉取
-    LaunchedEffect(adbIp) {
-        val cachedIp = AppGraph.prefs.getCachedAppsIp()
-        if (adbIp != null && cachedIp != null && cachedIp != adbIp) {
-            apps = null
+        when (adbState) {
+            AdbState.Connected -> loadApps()
+            AdbState.Connecting, AdbState.AwaitingAuth ->
+                if (apps == null) loadError = "正在连接电视…"
+            AdbState.Failed, AdbState.Disconnected, AdbState.NotConfigured ->
+                if (apps == null) loadError = "电视未连接，连上后会自动加载"
         }
     }
 
@@ -177,7 +177,12 @@ fun AppsScreen(onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(6.dp))
-            ConnectionStatusBar(state = adbState, ip = adbIp)
+            ConnectionStatusBar(
+                state = adbState,
+                ip = adbIp,
+                retryCount = retryCount,
+                onRetry = { AppGraph.adb.retryNow() },
+            )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppFilter.entries.forEach { f ->
@@ -185,14 +190,6 @@ fun AppsScreen(onBack: () -> Unit) {
                         selected = filter == f,
                         onClick = { filter = f },
                         label = { Text(f.label) },
-                    )
-                }
-                if (loading) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "加载中…",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                 }
             }
@@ -205,6 +202,17 @@ fun AppsScreen(onBack: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(6.dp))
+            // 后台加载：首次拉取时给一条细进度条，已有列表则原地刷新不闪白
+            if (loading) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+            }
             when {
                 apps == null && adbState != AdbState.Connected -> {
                     Spacer(Modifier.height(60.dp))
