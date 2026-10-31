@@ -16,11 +16,11 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * 底部悬浮导航四枚线性图标。
- * 统一规矩：24dp 画布、线宽 = 画布宽 9%（约 2.2dp）、端点圆头、四枚图标视觉重量一致，
- * 与遥控页 Material 图标（24dp 内 2dp 线宽）观感对齐。
+ * 底部悬浮导航三枚线性图标（无文字标签）。
+ * 统一规矩：28dp 画布、线宽 = 画布宽 8%（约 2.2dp）、端点圆头、三枚图标视觉重量一致，
+ * 与遥控页 Material 图标同观感。
  */
-private fun DrawScope.iconStroke(color: Color, ratio: Float = 0.09f): Stroke =
+private fun DrawScope.iconStroke(color: Color, ratio: Float = 0.08f): Stroke =
     Stroke(width = size.width * ratio, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
 /** 安装：托盘 + 向下箭头（「装进电视」的隐喻） */
@@ -50,34 +50,6 @@ fun InstallNavIcon(tint: Color, modifier: Modifier = Modifier) {
             lineTo(w * 0.70f, h * 0.32f)
         }
         drawPath(head, tint, style = s)
-    }
-}
-
-/** 输入：键盘（外框 + 一排键位 + 空格条） */
-@Composable
-fun KeyboardNavIcon(tint: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val s = iconStroke(tint)
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(w * 0.08f, h * 0.26f),
-            size = Size(w * 0.84f, h * 0.48f),
-            cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
-            style = s,
-        )
-        val dotR = w * 0.026f
-        listOf(0.28f, 0.44f, 0.60f, 0.72f).forEach { fx ->
-            drawCircle(color = tint, radius = dotR, center = Offset(w * fx, h * 0.44f))
-        }
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.33f, h * 0.62f),
-            end = Offset(w * 0.67f, h * 0.62f),
-            strokeWidth = s.width,
-            cap = StrokeCap.Round,
-        )
     }
 }
 

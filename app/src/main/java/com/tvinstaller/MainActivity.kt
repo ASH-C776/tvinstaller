@@ -27,7 +27,6 @@ import androidx.lifecycle.LifecycleOwner
 import com.tvinstaller.ui.components.BottomNavBar
 import com.tvinstaller.ui.components.BottomNavBarHeight
 import com.tvinstaller.ui.components.NavItem
-import com.tvinstaller.ui.input.InputSheet
 import com.tvinstaller.ui.install.InstallSheet
 import com.tvinstaller.ui.remote.RemoteScreen
 import com.tvinstaller.ui.screens.AppsScreen
@@ -37,7 +36,7 @@ import com.tvinstaller.ui.theme.TVInstallerTheme
 
 private enum class ScreenName { HOME, APPS, SETTINGS }
 
-private enum class SheetName { NONE, INSTALL, INPUT }
+private enum class SheetName { NONE, INSTALL }
 
 /** 遥控主页底部为悬浮导航条（高 68dp）+ 上下 12dp 外边距预留的空间，避免按键被压住 */
 private val NavBarReservedSpace: Dp = BottomNavBarHeight + 24.dp
@@ -75,7 +74,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var themeMode by remember { mutableStateOf(ThemeMode.from(AppGraph.prefs.themeMode)) }
             TVInstallerTheme(themeMode) {
-                // 遥控 = 常驻主页；应用/设置是全屏页；安装/输入是底部弹层
+                // 遥控 = 常驻主页；应用/设置是全屏页；安装是底部弹层
                 var screen by rememberSaveable { mutableStateOf(ScreenName.HOME) }
                 var sheet by rememberSaveable { mutableStateOf(SheetName.NONE) }
                 // 手势/按键返回：非主页一律先回主页，主页才退出（弹层由 ModalBottomSheet 自行接管返回）
@@ -101,7 +100,6 @@ class MainActivity : ComponentActivity() {
                             onSelect = { item ->
                                 when (item) {
                                     NavItem.INSTALL -> sheet = SheetName.INSTALL
-                                    NavItem.INPUT -> sheet = SheetName.INPUT
                                     NavItem.APPS -> screen = ScreenName.APPS
                                     NavItem.SETTINGS -> screen = ScreenName.SETTINGS
                                 }
@@ -115,7 +113,6 @@ class MainActivity : ComponentActivity() {
                 }
                 when (sheet) {
                     SheetName.INSTALL -> InstallSheet(onDismiss = { sheet = SheetName.NONE })
-                    SheetName.INPUT -> InputSheet(onDismiss = { sheet = SheetName.NONE })
                     SheetName.NONE -> Unit
                 }
             }
