@@ -32,11 +32,11 @@ object RemoteOps {
         return runCatching { dadb.shell("input text $escaped") }.map { it.exitCode == 0 }.getOrDefault(false)
     }
 
-    /** 截屏：返回 PNG 字节；失败返回 null。 */
+    /** 截屏：返回 PNG 字节；失败返回 null。临时文件写入 shell 可写的 /data/local/tmp。 */
     suspend fun screencap(dadb: Dadb): ByteArray? {
         return runCatching {
             val out = dadb.shell(
-                "screencap -p /sdcard/tvi_shot.png && base64 /sdcard/tvi_shot.png; rm -f /sdcard/tvi_shot.png",
+                "screencap -p /data/local/tmp/tvi_shot.png && base64 /data/local/tmp/tvi_shot.png; rm -f /data/local/tmp/tvi_shot.png",
             ).allOutput.trim()
             if (out.isEmpty()) return null
             Base64.decode(out, Base64.DEFAULT).takeIf { it.isNotEmpty() }

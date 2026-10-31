@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -143,7 +143,7 @@ fun RemoteScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                     Text(
                         text = "遥控",
@@ -254,8 +254,8 @@ fun RemoteScreen(onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    // 输入框宽度随文本增长：每字约 15dp，下限 200dp，上限 520dp（留出按钮空间）
-                    val inputWidth = ((textInput.length + 3) * 15).dp.coerceIn(200.dp, 520.dp)
+                    // 输入框宽度随文本增长：每字约 15dp，下限 200dp，上限 230dp（手机屏宽约 360-410dp，需给发送按钮留位）
+                    val inputWidth = ((textInput.length + 3) * 15).dp.coerceIn(200.dp, 230.dp)
                     OutlinedTextField(
                         value = textInput,
                         onValueChange = { textInput = it },

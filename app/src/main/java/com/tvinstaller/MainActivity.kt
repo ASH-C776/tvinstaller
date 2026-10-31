@@ -22,20 +22,23 @@ import com.tvinstaller.ui.theme.TVInstallerTheme
 
 private enum class ScreenName { HOME, INSTALL, REMOTE, SETTINGS }
 
+/** 当前系统栏应使用深色图标（浅背景）：light 主题→false，dark→true，system→跟随系统夜间模式 */
+private fun MainActivity.detectDarkMode(): Boolean = when (ThemeMode.from(AppGraph.prefs.themeMode)) {
+    ThemeMode.DARK -> true
+    ThemeMode.LIGHT -> false
+    ThemeMode.SYSTEM ->
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 沉浸式：内容延伸至状态栏/导航栏，由各页面自行 padding（时间不再被顶栏遮挡）
-        val darkMode = when (ThemeMode.from(AppGraph.prefs.themeMode)) {
-            ThemeMode.DARK -> true
-            ThemeMode.LIGHT -> false
-            ThemeMode.SYSTEM ->
-                (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                    Configuration.UI_MODE_NIGHT_YES
-        }
+        // detectDarkMode 每次被系统评估时动态读取当前主题设置，设置页切换主题后系统栏图标明暗即时跟随
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkMode },
-            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkMode },
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { detectDarkMode() },
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { detectDarkMode() },
         )
         // 调试钩子：am start --es start REMOTE/SETTINGS 直达页面（发布前移除）
         val startScreen = intent.getStringExtra("start")?.let {

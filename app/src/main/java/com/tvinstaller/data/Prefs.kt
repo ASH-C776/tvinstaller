@@ -120,6 +120,13 @@ class Prefs(context: Context) {
         sp.edit().putString(KEY_CACHED_APPS, arr.toString()).apply()
     }
 
+    /** 缓存来源电视 IP（用于切换电视后使旧缓存失效） */
+    fun getCachedAppsIp(): String? = sp.getString(KEY_CACHED_APPS_IP, null)
+
+    fun saveCachedAppsIp(ip: String?) {
+        sp.edit().putString(KEY_CACHED_APPS_IP, ip).apply()
+    }
+
     fun addRecentInstall(install: RecentInstall) {
         val list = getRecentInstalls().toMutableList()
         list.removeAll { it.packageName == install.packageName }
@@ -154,6 +161,7 @@ class Prefs(context: Context) {
         private const val KEY_THEME = "theme_mode"
         private const val KEY_RECENT = "recent_installs"
         private const val KEY_CACHED_APPS = "cached_apps"
+        private const val KEY_CACHED_APPS_IP = "cached_apps_ip"
         private val IP_REGEX =
             Regex("^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$")
 

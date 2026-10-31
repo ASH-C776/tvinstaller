@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -32,6 +34,9 @@ class AdbManager(private val appContext: Context) {
 
     private var dadb: Dadb? = null
 
+    /** 连接互斥：避免快速切换 IP 时两个 connect 并发覆盖 dadb */
+    private val connectMutex = Mutex()
+
     /** 应用私有目录持久化 RSA 密钥对（避免每次连接重复授权） */
     private val keyPair: AdbKeyPair by lazy {
         val dir = File(appContext.filesDir, "adb_keys")
@@ -50,35 +55,42 @@ class AdbManager(private val appContext: Context) {
         _error.value = null
     }
 
-    /** 连接指定电视；TCP 失败自动重试 1 次。 */
+    /** 连接指定电视；TCP 失败自动重试 1 次。并发连接串行化。 */
     suspend fun connect(ip: String, port: Int = 5555) {
-        disconnect()
-        _currentIp.value = ip
-        _state.value = AdbState.Connecting
-        _error.value = null
-        when (val result = withContext(Dispatchers.IO) { tryConnect(ip, port) }) {
-            is ConnectResult.Ok -> {
-                dadb = result.dadb
-                _state.value = AdbState.Connected
-            }
-            is ConnectResult.Auth -> {
-                _state.value = AdbState.AwaitingAuth
-                _error.value = "电视端未确认授权，请在电视上点击「允许」后重试"
-            }
-            is ConnectResult.Fail -> {
-                _state.value = AdbState.Failed
-                _error.value = result.reason
+        connectMutex.withLock {
+            disconnect()
+            _currentIp.value = ip
+            _state.value = AdbState.Connecting
+            _error.value = null
+            when (val result = withContext(Dispatchers.IO) { tryConnect(ip, port) }) {
+                is ConnectResult.Ok -> {
+                    dadb = result.dadb
+                    _state.value = AdbState.Connected
+                }
+                is ConnectResult.Auth -> {
+                    _state.value = AdbState.AwaitingAuth
+                    _error.value = "电视端未确认授权，请在电视上点击「允许」后重试"
+                }
+                is ConnectResult.Fail -> {
+                    _state.value = AdbState.Failed
+                    _error.value = result.reason
+                }
             }
         }
     }
 
-    /** 在已连接状态下执行 ADB 操作；未连接或操作异常时返回 null。 */
+    /** 在已连接状态下执行 ADB 操作；未连接或操作异常时返回 null，断线时同步更新连接状态。 */
     suspend fun <T> withConnection(block: suspend (Dadb) -> T): T? {
         val d = dadb ?: return null
         return withContext(Dispatchers.IO) {
             try {
                 block(d)
             } catch (e: AdbException) {
+                // 连接中途断开：关闭会话并同步状态，让 UI 即时显示「未连接」
+                runCatching { d.close() }
+                dadb = null
+                _state.value = AdbState.Disconnected
+                _error.value = "连接已断开（${e.message ?: "网络异常"}）"
                 null
             }
         }

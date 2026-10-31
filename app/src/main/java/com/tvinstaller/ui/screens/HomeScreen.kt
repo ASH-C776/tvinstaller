@@ -78,7 +78,7 @@ fun HomeScreen(
     val adbIp by AppGraph.adb.currentIp.collectAsState()
 
     // 注意：apps 不能用 rememberSaveable——AppInfo 非 Parcelable，onStop 保存状态会崩溃
-    // 列表缓存：启动直接显示上次拉取的缓存，不自动重拉；点右上角刷新才重新拉取
+    // 列表缓存：启动直接显示上次拉取的列表（同一台电视）；切换电视后自动失效并重拉；点刷新手动重拉
     var apps by remember { mutableStateOf(AppGraph.prefs.getCachedApps()) }
     var filter by rememberSaveable { mutableStateOf(AppFilter.ThirdParty) }
     var loading by rememberSaveable { mutableStateOf(false) }
@@ -100,6 +100,7 @@ fun HomeScreen(
             if (list != null) {
                 apps = list
                 AppGraph.prefs.saveCachedApps(list)
+                AppGraph.prefs.saveCachedAppsIp(adbIp)
             } else {
                 loadError = "应用列表加载失败，请检查连接"
             }
@@ -140,6 +141,14 @@ fun HomeScreen(
     LaunchedEffect(adbState) {
         if (adbState == AdbState.Connected && apps == null) {
             loadApps()
+        }
+    }
+
+    // 切换电视（当前 IP 与缓存来源 IP 不符）时清空列表，触发重新拉取
+    LaunchedEffect(adbIp) {
+        val cachedIp = AppGraph.prefs.getCachedAppsIp()
+        if (adbIp != null && cachedIp != null && cachedIp != adbIp) {
+            apps = null
         }
     }
 

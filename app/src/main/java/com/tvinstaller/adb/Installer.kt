@@ -66,7 +66,4 @@ object Installer {
             else -> InstallOutcome.Failure(message)
         }
     }
-
-    /** 从 APK 文件解析包名（尽力而为，失败返回空） */
-    private fun extractPackageName(apkFile: File): String = ""
 }

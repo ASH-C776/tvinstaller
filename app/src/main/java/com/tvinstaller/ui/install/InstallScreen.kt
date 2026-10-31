@@ -89,6 +89,7 @@ fun InstallScreen(onBack: () -> Unit) {
     val adbIp by AppGraph.adb.currentIp.collectAsState()
 
     var selectedFile by remember { mutableStateOf<File?>(null) }
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var parsed by remember { mutableStateOf<ParsedApk?>(null) }
     var uiState by remember { mutableStateOf<InstallUiState>(InstallUiState.Idle) }
     var stageText by remember { mutableStateOf("") }
@@ -102,8 +103,9 @@ fun InstallScreen(onBack: () -> Unit) {
             prepareApk(
                 context = context,
                 uri = uri,
-                onReady = { file, info ->
+                onReady = { file, info, srcUri ->
                     selectedFile = file
+                    selectedUri = srcUri
                     parsed = info
                     uiState = InstallUiState.Idle
                 },
@@ -112,7 +114,7 @@ fun InstallScreen(onBack: () -> Unit) {
         }
     }
 
-    fun installNow(file: File, info: ParsedApk) {
+    fun installNow(file: File, info: ParsedApk, srcUri: Uri?) {
         if (adbState != AdbState.Connected) {
             uiState = InstallUiState.Failed("未连接电视，请先连接")
             return
@@ -127,23 +129,31 @@ fun InstallScreen(onBack: () -> Unit) {
                 is InstallOutcome.Success -> {
                     uiState = InstallUiState.Success("安装成功：${outcome.packageName}")
                     AppGraph.prefs.addRecentInstall(
-                        RecentInstall(info.fileName, info.packageName, "成功", System.currentTimeMillis(), null),
+                        RecentInstall(
+                            info.fileName, info.packageName, "成功",
+                            System.currentTimeMillis(), srcUri?.toString(),
+                        ),
                     )
                     recent = AppGraph.prefs.getRecentInstalls()
+                    file.delete()
                 }
                 is InstallOutcome.SignatureConflict -> pendingSignatureConflict = true
                 is InstallOutcome.Failure -> {
                     uiState = InstallUiState.Failed(outcome.message)
                     AppGraph.prefs.addRecentInstall(
-                        RecentInstall(info.fileName, info.packageName, "失败", System.currentTimeMillis(), null),
+                        RecentInstall(
+                            info.fileName, info.packageName, "失败",
+                            System.currentTimeMillis(), srcUri?.toString(),
+                        ),
                     )
                     recent = AppGraph.prefs.getRecentInstalls()
+                    file.delete()
                 }
             }
         }
     }
 
-    fun reinstallAfterUninstall(file: File, info: ParsedApk) {
+    fun reinstallAfterUninstall(file: File, info: ParsedApk, srcUri: Uri?) {
         pendingSignatureConflict = false
         uiState = InstallUiState.Installing
         scope.launch {
@@ -155,13 +165,20 @@ fun InstallScreen(onBack: () -> Unit) {
                 is InstallOutcome.Success -> {
                     uiState = InstallUiState.Success("卸载后重装成功：${outcome.packageName}")
                     AppGraph.prefs.addRecentInstall(
-                        RecentInstall(info.fileName, info.packageName, "成功", System.currentTimeMillis(), null),
+                        RecentInstall(
+                            info.fileName, info.packageName, "成功",
+                            System.currentTimeMillis(), srcUri?.toString(),
+                        ),
                     )
                     recent = AppGraph.prefs.getRecentInstalls()
+                    file.delete()
                 }
-                else -> uiState = InstallUiState.Failed(
-                    (outcome as? InstallOutcome.Failure)?.message ?: "卸载重装失败",
-                )
+                else -> {
+                    uiState = InstallUiState.Failed(
+                        (outcome as? InstallOutcome.Failure)?.message ?: "卸载重装失败",
+                    )
+                    file.delete()
+                }
             }
         }
     }
@@ -171,7 +188,7 @@ fun InstallScreen(onBack: () -> Unit) {
         prepareApk(
             context = context,
             uri = uri,
-            onReady = { file, info -> installNow(file, info) },
+            onReady = { file, info, srcUri -> installNow(file, info, srcUri) },
             onError = { msg -> uiState = InstallUiState.Failed(msg) },
         )
     }
@@ -243,7 +260,7 @@ fun InstallScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(14.dp))
         Button(
             onClick = {
-                selectedFile?.let { f -> parsed?.let { installNow(f, it) } }
+                selectedFile?.let { f -> parsed?.let { installNow(f, it, selectedUri) } }
             },
             enabled = selectedFile != null && adbState == AdbState.Connected &&
                 uiState != InstallUiState.Installing,
@@ -324,17 +341,24 @@ fun InstallScreen(onBack: () -> Unit) {
     }
 
     if (pendingSignatureConflict) {
+        fun cancelConflict() {
+            pendingSignatureConflict = false
+            selectedFile?.delete()
+            selectedFile = null
+            selectedUri = null
+            parsed = null
+        }
         AlertDialog(
-            onDismissRequest = { pendingSignatureConflict = false },
+            onDismissRequest = { cancelConflict() },
             title = { Text("签名不一致") },
             text = { Text("电视上已存在相同包名的应用，但签名不一致。需要卸载旧版后重新安装（应用数据会丢失）。是否继续？") },
             confirmButton = {
                 TextButton(onClick = {
-                    selectedFile?.let { f -> parsed?.let { reinstallAfterUninstall(f, it) } }
+                    selectedFile?.let { f -> parsed?.let { reinstallAfterUninstall(f, it, selectedUri) } }
                 }) { Text("卸载并重装") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingSignatureConflict = false }) { Text("取消") }
+                TextButton(onClick = { cancelConflict() }) { Text("取消") }
             },
         )
     }
@@ -343,7 +367,7 @@ fun InstallScreen(onBack: () -> Unit) {
 private fun prepareApk(
     context: Context,
     uri: Uri,
-    onReady: (File, ParsedApk) -> Unit,
+    onReady: (File, ParsedApk, Uri) -> Unit,
     onError: (String) -> Unit,
 ) {
     val resolver = context.contentResolver
@@ -408,6 +432,7 @@ private fun prepareApk(
                 versionName = versionName,
                 sizeBytes = if (size > 0) size else cacheFile!!.length(),
             ),
+            uri,
         )
     } catch (e: Exception) {
         Log.e(TAG, "prepareApk caught: ${e.javaClass.simpleName}: ${e.message}", e)
