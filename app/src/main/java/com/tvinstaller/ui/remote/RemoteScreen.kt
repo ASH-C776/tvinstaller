@@ -29,6 +29,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,9 +82,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 遥控页：方向键 + 功能键 + 文本输入 + 截屏（单页一屏不滚动） */
+/**
+ * 遥控主页：方向键 + 功能键 + 截屏（单页一屏不滚动）。
+ * 这是 App 的常驻主页，底部由悬浮导航条覆盖在上面，因此不需要返回键。
+ *
+ * @param bottomContentPadding 底部避让高度（给悬浮导航条留位）
+ */
 @Composable
-fun RemoteScreen(onBack: () -> Unit) {
+fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val adbState by AppGraph.adb.state.collectAsState()
@@ -134,27 +143,19 @@ fun RemoteScreen(onBack: () -> Unit) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .padding(bottom = bottomContentPadding)
                 .padding(horizontal = 20.dp),
         ) {
             Spacer(Modifier.height(4.dp))
+            // 顶栏：标题 + 截屏（主页常驻，无返回键）
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "返回",
-                        modifier = Modifier.size(32.dp),
-                    )
-                }
                 Text(
                     text = "遥控",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
                 )
-            }
-            Spacer(Modifier.height(4.dp))
-            ConnectionStatusBar(state = adbState, ip = adbIp)
-            // 截屏：图标与遥控页全部图标统一尺寸（32dp，不分档位）
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                // 截屏：图标与遥控页全部图标统一尺寸（32dp，不分档位）
                 IconButton(
                     onClick = {
                         if (Build.VERSION.SDK_INT < 29 &&
@@ -171,6 +172,8 @@ fun RemoteScreen(onBack: () -> Unit) {
                     CameraIcon(modifier = Modifier.size(32.dp))
                 }
             }
+            Spacer(Modifier.height(2.dp))
+            ConnectionStatusBar(state = adbState, ip = adbIp)
             Spacer(Modifier.height(4.dp))
 
             // ---- 上下弹性留白：按键组整体垂直居中，避免过于靠上不便操作 ----
@@ -181,10 +184,18 @@ fun RemoteScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                RemoteKeyButton(label = "▲", onClick = { sendKey(RemoteOps.KEY_DPAD_UP) })
+                RemoteKeyButton(
+                    label = "上",
+                    icon = Icons.Filled.KeyboardArrowUp,
+                    onClick = { sendKey(RemoteOps.KEY_DPAD_UP) },
+                )
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    RemoteKeyButton(label = "◀", onClick = { sendKey(RemoteOps.KEY_DPAD_LEFT) })
+                    RemoteKeyButton(
+                        label = "左",
+                        icon = Icons.Filled.KeyboardArrowLeft,
+                        onClick = { sendKey(RemoteOps.KEY_DPAD_LEFT) },
+                    )
                     Spacer(Modifier.width(16.dp))
                     RemoteKeyButton(
                         label = "OK",
@@ -193,10 +204,18 @@ fun RemoteScreen(onBack: () -> Unit) {
                         size = 72.dp,
                     )
                     Spacer(Modifier.width(16.dp))
-                    RemoteKeyButton(label = "▶", onClick = { sendKey(RemoteOps.KEY_DPAD_RIGHT) })
+                    RemoteKeyButton(
+                        label = "右",
+                        icon = Icons.Filled.KeyboardArrowRight,
+                        onClick = { sendKey(RemoteOps.KEY_DPAD_RIGHT) },
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
-                RemoteKeyButton(label = "▼", onClick = { sendKey(RemoteOps.KEY_DPAD_DOWN) })
+                RemoteKeyButton(
+                    label = "下",
+                    icon = Icons.Filled.KeyboardArrowDown,
+                    onClick = { sendKey(RemoteOps.KEY_DPAD_DOWN) },
+                )
             }
 
             Spacer(Modifier.height(30.dp))

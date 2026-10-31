@@ -10,29 +10,31 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,7 +53,6 @@ import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.InstallOutcome
 import com.tvinstaller.adb.Installer
 import com.tvinstaller.data.RecentInstall
-import com.tvinstaller.ui.components.ConnectionStatusBar
 import com.tvinstaller.ui.theme.DarkStatusGreen
 import com.tvinstaller.ui.theme.DarkStatusRed
 import com.tvinstaller.ui.theme.LightStatusGreen
@@ -77,13 +78,17 @@ private data class ParsedApk(
     val sizeBytes: Long,
 )
 
+/**
+ * 安装弹层（底部 Sheet）：选 APK → 解析包名/版本/大小 → 安装；
+ * 签名冲突时提示卸载重装；最近安装可一键重装。安装中不允许关闭弹层。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InstallScreen(onBack: () -> Unit) {
+fun InstallSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dark = LocalIsDarkTheme.current
     val adbState by AppGraph.adb.state.collectAsState()
-    val adbIp by AppGraph.adb.currentIp.collectAsState()
 
     var selectedFile by remember { mutableStateOf<File?>(null) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
@@ -92,6 +97,8 @@ fun InstallScreen(onBack: () -> Unit) {
     var stageText by remember { mutableStateOf("") }
     var pendingSignatureConflict by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(AppGraph.prefs.getRecentInstalls()) }
+
+    val installing = uiState is InstallUiState.Installing
 
     val openApk = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -190,146 +197,159 @@ fun InstallScreen(onBack: () -> Unit) {
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp),
+    ModalBottomSheet(
+        onDismissRequest = { if (!installing) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-            }
-            Text(
-                text = "安装 APK",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        ConnectionStatusBar(state = adbState, ip = adbIp)
-        Spacer(Modifier.height(12.dp))
-
-        Card(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { openApk.launch(arrayOf("*/*")) },
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ),
-            shape = RoundedCornerShape(14.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
         ) {
+            // 标题行：标题 + 关闭
             Row(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Filled.Build,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-                Spacer(Modifier.width(12.dp))
                 Text(
-                    text = parsed?.fileName ?: "点击选择 APK 文件",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = "安装 APK",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
-            }
-        }
-
-        if (parsed != null) {
-            Spacer(Modifier.height(10.dp))
-            Card(shape = RoundedCornerShape(14.dp)) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    InfoRow("包名", parsed!!.packageName)
-                    InfoRow("版本", parsed!!.versionName ?: "未知")
-                    InfoRow("大小", formatSize(parsed!!.sizeBytes))
+                IconButton(onClick = { if (!installing) onDismiss() }, enabled = !installing) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "关闭",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-        }
+            Spacer(Modifier.height(4.dp))
 
-        Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = {
-                selectedFile?.let { f -> parsed?.let { installNow(f, it, selectedUri) } }
-            },
-            enabled = selectedFile != null && adbState == AdbState.Connected &&
-                uiState != InstallUiState.Installing,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            Text("开始安装", style = MaterialTheme.typography.titleMedium)
-        }
-
-        if (uiState is InstallUiState.Installing) {
-            Spacer(Modifier.height(12.dp))
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = stageText.ifBlank { "安装中…" },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        (uiState as? InstallUiState.Success)?.let {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = it.text,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = if (dark) DarkStatusGreen else LightStatusGreen,
-            )
-        }
-        (uiState as? InstallUiState.Failed)?.let {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = it.text,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = if (dark) DarkStatusRed else LightStatusRed,
-            )
-        }
-
-        if (recent.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "最近安装",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(Modifier.height(6.dp))
-            recent.forEach { item ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !installing) { openApk.launch(arrayOf("*/*")) },
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                ),
+                shape = RoundedCornerShape(14.dp),
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.apkName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${item.result} · ${formatTime(item.timestamp)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Icon(
+                        imageVector = Icons.Filled.Build,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = parsed?.fileName ?: "点击选择 APK 文件",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (parsed != null) {
+                Spacer(Modifier.height(10.dp))
+                Card(shape = RoundedCornerShape(14.dp)) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        InfoRow("包名", parsed!!.packageName)
+                        InfoRow("版本", parsed!!.versionName ?: "未知")
+                        InfoRow("大小", formatSize(parsed!!.sizeBytes))
                     }
-                    if (item.uri != null) {
-                        OutlinedButton(
-                            onClick = { reinstallFromRecent(item) },
-                            enabled = adbState == AdbState.Connected &&
-                                uiState != InstallUiState.Installing,
-                        ) {
-                            Text("重装")
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = {
+                    selectedFile?.let { f -> parsed?.let { installNow(f, it, selectedUri) } }
+                },
+                enabled = selectedFile != null && adbState == AdbState.Connected && !installing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("开始安装", style = MaterialTheme.typography.titleMedium)
+            }
+
+            if (installing) {
+                Spacer(Modifier.height(12.dp))
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stageText.ifBlank { "安装中…" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            (uiState as? InstallUiState.Success)?.let {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = it.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (dark) DarkStatusGreen else LightStatusGreen,
+                )
+            }
+            (uiState as? InstallUiState.Failed)?.let {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = it.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (dark) DarkStatusRed else LightStatusRed,
+                )
+            }
+
+            if (recent.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "最近安装",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(6.dp))
+                recent.forEach { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.apkName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${item.result} · ${formatTime(item.timestamp)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (item.uri != null) {
+                            OutlinedButton(
+                                onClick = { reinstallFromRecent(item) },
+                                enabled = adbState == AdbState.Connected && !installing,
+                            ) {
+                                Text("重装")
+                            }
                         }
                     }
                 }
@@ -433,7 +453,9 @@ private fun prepareApk(
 
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    Row(modifier = Modifier
+        .fillMaxWidth()
+        .padding(vertical = 3.dp)) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
