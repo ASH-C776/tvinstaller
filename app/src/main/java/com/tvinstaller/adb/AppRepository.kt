@@ -32,7 +32,8 @@ object AppRepository {
                 versionName = m?.version,
                 isSystemApp = pkg !in thirdParty,
             )
-        }.sortedBy { it.displayName.lowercase() }
+        // 按徽章首字符排序（与列表头像字母一致，大小写不敏感）
+        }.sortedBy { it.badgeSortKey }
     }
 
     private fun parsePackages(output: String): Set<String> {

@@ -38,18 +38,9 @@ private val DARK_PALETTE = listOf(
 )
 
 /**
- * 取徽章首字符：跳过第一个点之前的前缀（com. 等），取其后首字符
- * （com.github.tvbox.osc.tk → g）；无点（如有 label 的名称）取自身首字符。
- */
-private fun initialOf(app: AppInfo): String {
-    val name = app.displayName
-    val segment = name.substringAfter('.')
-    return segment.take(1).uppercase()
-}
-
-/**
  * 应用图标徽章：按包名稳定取色的圆角块 + 代表性首字符（系统/第三方统一彩色）。
  * 电视系统不通过 ADB 暴露应用真实图标，用首字符徽章作为统一占位。
+ * 首字符规则见 AppInfo.badgeChar（第一个点后首字符）。
  */
 @Composable
 fun AppIcon(app: AppInfo, size: Dp = 44.dp) {
@@ -63,7 +54,7 @@ fun AppIcon(app: AppInfo, size: Dp = 44.dp) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = initialOf(app),
+            text = app.badgeChar,
             style = MaterialTheme.typography.titleMedium,
             color = Color.White,
             fontWeight = FontWeight.Bold,

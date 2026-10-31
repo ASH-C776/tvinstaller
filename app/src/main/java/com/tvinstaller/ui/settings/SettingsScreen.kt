@@ -118,6 +118,8 @@ fun SettingsScreen(
                         onConnect = { connect(entry) },
                         onSetDefault = {
                             AppGraph.prefs.setDefaultIp(entry.ip, entry.port)
+                            // 切换默认即切换连接目标：立即连接新电视，主页据此清空旧列表缓存并重新加载
+                            scope.launch { AppGraph.adb.connect(entry.ip, entry.port) }
                             refresh()
                         },
                         onDelete = {
