@@ -9,8 +9,8 @@ object UpdateConfig {
     const val GITEE_OWNER = "kijeye"
     const val GITEE_REPO = "tvinstaller"
 
-    // GitHub 用户名默认与 Gitee 同名；若不同请改成实际 GitHub 账号名
-    const val GITHUB_OWNER = "kijeye"
+    // GitHub 账号与 Gitee 不同：Gitee=kijeye，GitHub=ASH-C776
+    const val GITHUB_OWNER = "ASH-C776"
     const val GITHUB_REPO = "tvinstaller"
 
     const val GITEE_RELEASES_API =
