@@ -268,6 +268,8 @@ fun SettingsScreen(
             )
             Spacer(Modifier.height(8.dp))
             UpdateCheckRow()
+            Spacer(Modifier.height(10.dp))
+            AuthorRepoRow()
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -353,6 +355,35 @@ private fun UpdateHint(text: String, isError: Boolean) {
         fontSize = 12.sp,
         color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/** 关于区块：作者与仓库地址卡片（与检查更新卡片同款背景框）。 */
+@Composable
+private fun AuthorRepoRow() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(12.dp),
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = "作者：基耶杰",
+            style = MaterialTheme.typography.bodyLarge,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "仓库地址：https://gitee.com/kijeye/tvinstaller",
+            style = MaterialTheme.typography.bodySmall,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 /**
