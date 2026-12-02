@@ -4,9 +4,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,16 +33,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,17 +60,22 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tvinstaller.AppGraph
+import com.tvinstaller.R
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.RemoteOps
 import com.tvinstaller.ui.components.ConnectionStatusBar
@@ -98,9 +110,11 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
     val dark = LocalIsDarkTheme.current
 
     var screenBusy by rememberSaveable { mutableStateOf(false) }
+    var isCapturing by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
 
     val connected = adbState == AdbState.Connected
+
     fun sendKey(code: Int) {
         if (!connected) {
             // 未连接时也给明确反馈，而不是静默无响应
@@ -123,10 +137,12 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
         }
         if (screenBusy) return
         screenBusy = true
+        isCapturing = true
         message = null
         scope.launch {
             val bytes = AppGraph.adb.withConnection { RemoteOps.screencap(it) }
             screenBusy = false
+            isCapturing = false
             if (bytes == null) {
                 message = "截屏失败，请检查连接"
             } else {
@@ -147,6 +163,17 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
         if (granted) takeShot() else message = "需要存储权限才能保存截图"
     }
 
+    val onScreenshotClick: () -> Unit = {
+        if (Build.VERSION.SDK_INT < 29 &&
+            context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            takeShot()
+        }
+    }
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
@@ -156,32 +183,14 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 .padding(bottom = bottomContentPadding)
                 .padding(horizontal = 20.dp),
         ) {
-            Spacer(Modifier.height(4.dp))
-            // 顶栏：标题 + 截屏（主页常驻，无返回键）
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "遥控",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                // 截屏：图标与遥控页全部图标统一尺寸（32dp，不分档位）
-                IconButton(
-                    onClick = {
-                        if (Build.VERSION.SDK_INT < 29 &&
-                            context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-                            PackageManager.PERMISSION_GRANTED
-                        ) {
-                            permissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        } else {
-                            takeShot()
-                        }
-                    },
-                    enabled = connected && !screenBusy,
-                ) {
-                    CameraIcon(modifier = Modifier.size(32.dp))
-                }
-            }
+            Spacer(Modifier.height(8.dp))
+            // 顶栏：只显示应用名，不放 logo（主页常驻，无返回键）
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             Spacer(Modifier.height(2.dp))
             ConnectionStatusBar(
                 state = adbState,
@@ -189,12 +198,25 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 retryCount = retryCount,
                 onRetry = { AppGraph.adb.retryNow() },
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(12.dp))
+            // 截屏：独立一行、右上角，不与「已连接」同行；圆角胶囊 + 相机图标 + 文字，
+            // 点击后转圈代表截图中，截图成功自动停止。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                ScreenshotButton(
+                    onClick = onScreenshotClick,
+                    enabled = !screenBusy,
+                    capturing = isCapturing,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
 
             // ---- 上下弹性留白：按键组整体垂直居中，避免过于靠上不便操作 ----
             Spacer(Modifier.weight(1f))
 
-            // ---- 方向键十字（间距拉开发散，键位放大） ----
+            // ---- 方向键十字：全部按键统一 72dp，间距 26dp ----
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -204,28 +226,28 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     icon = Icons.Filled.KeyboardArrowUp,
                     onClick = { sendKey(RemoteOps.KEY_DPAD_UP) },
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(26.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RemoteKeyButton(
                         label = "左",
-                        icon = Icons.Filled.KeyboardArrowLeft,
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         onClick = { sendKey(RemoteOps.KEY_DPAD_LEFT) },
                     )
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(26.dp))
                     RemoteKeyButton(
                         label = "OK",
                         onClick = { sendKey(RemoteOps.KEY_DPAD_CENTER) },
                         color = MaterialTheme.colorScheme.secondary,
-                        size = 72.dp,
+                        fontSize = 20.sp,
                     )
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(26.dp))
                     RemoteKeyButton(
                         label = "右",
-                        icon = Icons.Filled.KeyboardArrowRight,
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         onClick = { sendKey(RemoteOps.KEY_DPAD_RIGHT) },
                     )
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(26.dp))
                 RemoteKeyButton(
                     label = "下",
                     icon = Icons.Filled.KeyboardArrowDown,
@@ -233,35 +255,30 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 )
             }
 
-            Spacer(Modifier.height(30.dp))
-            // ---- 功能键行：返回/主页/菜单三键同尺寸同高（往下一点），图标统一 32dp ----
+            Spacer(Modifier.height(24.dp))
+            // ---- 功能键行：与方向键完全同尺寸，SpaceEvenly 均分整行 ----
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 RemoteKeyButton(
                     label = "返回",
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                     onClick = { sendKey(RemoteOps.KEY_BACK) },
                     color = if (dark) DarkKeyPurple else LightKeyPurple,
-                    size = 70.dp,
-                    modifier = Modifier.weight(1f),
                 )
                 RemoteKeyButton(
                     label = "主页",
                     icon = Icons.Filled.Home,
                     onClick = { sendKey(RemoteOps.KEY_HOME) },
                     color = if (dark) DarkKeyTeal else LightKeyTeal,
-                    size = 70.dp,
-                    modifier = Modifier.weight(1f),
                 )
                 RemoteKeyButton(
                     label = "菜单",
                     icon = Icons.Filled.Menu,
                     onClick = { sendKey(RemoteOps.KEY_MENU) },
                     color = if (dark) DarkKeyBrick else LightKeyBrick,
-                    size = 70.dp,
-                    modifier = Modifier.weight(1f),
                 )
             }
 
@@ -299,7 +316,9 @@ private fun RemoteKeyButton(
     icon: ImageVector? = null,
     onClick: () -> Unit,
     color: Color? = null,
-    size: Dp = 64.dp,
+    size: Dp = 72.dp,
+    iconSize: Dp = 32.dp,
+    fontSize: TextUnit = 16.sp,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -315,6 +334,7 @@ private fun RemoteKeyButton(
     Surface(
         shape = CircleShape,
         color = bg,
+        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
         modifier = modifier
             .height(size)
             .width(size)
@@ -338,14 +358,13 @@ private fun RemoteKeyButton(
                     imageVector = icon,
                     contentDescription = label,
                     tint = Color.White,
-                    // 图标统一 32dp：与截屏/顶栏返回同尺寸，不分档位
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(iconSize),
                 )
             } else {
                 Text(
                     text = label.orEmpty(),
                     color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
+                    fontSize = fontSize,
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -353,10 +372,93 @@ private fun RemoteKeyButton(
     }
 }
 
+/**
+ * 截屏按钮：圆角胶囊（非圆形），内含相机图标 + 「截屏」文字，明确标识功能。
+ * 截图中把图标换成旋转圆环并显示「截屏中…」，截图成功/失败自动停止。
+ */
+@Composable
+private fun ScreenshotButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    capturing: Boolean,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 1.06f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "shotScale",
+    )
+    val haptic = LocalHapticFeedback.current
+    val transition = rememberInfiniteTransition(label = "shotSpin")
+    val spin by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "spin",
+    )
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = Color.White,
+        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .height(72.dp)
+            .width(72.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (enabled) 1f else 0.55f
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onClick()
+                },
+            ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (capturing) {
+                Canvas(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .graphicsLayer { rotationZ = spin },
+                ) {
+                    drawArc(
+                        color = Color.White,
+                        startAngle = 0f,
+                        sweepAngle = 290f,
+                        useCenter = false,
+                        style = Stroke(width = size.width * 0.13f, cap = StrokeCap.Round),
+                    )
+                }
+            } else {
+                CameraIcon(modifier = Modifier.size(24.dp), color = Color.White)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (capturing) "截屏中" else "截屏",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
 /** 简约相机图标（截屏入口，线条风格与整体统一） */
 @Composable
-private fun CameraIcon(modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.primary
+private fun CameraIcon(
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height

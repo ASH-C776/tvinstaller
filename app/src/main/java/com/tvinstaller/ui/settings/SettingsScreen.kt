@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,11 +54,13 @@ import com.tvinstaller.ui.theme.DarkStatusGreen
 import com.tvinstaller.ui.theme.LightStatusGreen
 import com.tvinstaller.ui.theme.LocalIsDarkTheme
 import com.tvinstaller.ui.theme.ThemeMode
+import com.tvinstaller.update.ManualCheck
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 设置页：IP 列表管理（默认/连接/删除）+ 手动录入（IPv4 校验）+ 主题三档分段按钮。
- * 单页一屏不滚动（IP 数量有限，正常 1-2 条）。
+ * 设置页：IP 列表管理（默认/连接/删除）+ 手动录入（IPv4 校验）+ 主题三档分段按钮 + 关于/检查更新。
+ * 内容超高时整页可滚动（IP 条数较多或小屏设备）。
  */
 @Composable
 fun SettingsScreen(
@@ -85,6 +91,7 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp),
@@ -251,15 +258,101 @@ fun SettingsScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+
+            Spacer(Modifier.height(22.dp))
             Text(
-                text = "浅色 = 莫兰迪柔彩　深色 = 墨玉深彩",
-                style = MaterialTheme.typography.bodySmall,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "关于",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
             )
+            Spacer(Modifier.height(8.dp))
+            UpdateCheckRow()
+            Spacer(Modifier.height(16.dp))
         }
     }
+}
+
+/** 关于区块：检查更新入口 + 当前版本 + 手动检查结果提示。 */
+@Composable
+private fun UpdateCheckRow() {
+    val manual by AppGraph.update.manual.collectAsState()
+    val checking = manual is ManualCheck.Checking
+    val currentVersion = AppGraph.update.currentVersionName()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(12.dp),
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !checking) { AppGraph.update.checkManually() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "检查更新",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = "当前版本 v$currentVersion",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (checking) {
+                Text(
+                    text = "检查中…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = "检查更新",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        val check = manual
+        when (check) {
+            is ManualCheck.UpToDate -> UpdateHint("已是最新版本 v$currentVersion", isError = false)
+            is ManualCheck.Error -> UpdateHint(check.message, isError = true)
+            is ManualCheck.Found -> UpdateHint("发现新版本，已弹出更新窗口", isError = false)
+            else -> Unit
+        }
+
+        // 一次性结果展示 2.5s 后清除，避免旋转/重组后残留；检查中不清除
+        LaunchedEffect(manual) {
+            if (manual != null && manual !is ManualCheck.Checking) {
+                delay(2500)
+                AppGraph.update.clearManual()
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateHint(text: String, isError: Boolean) {
+    Spacer(Modifier.height(6.dp))
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        fontSize = 12.sp,
+        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /**
