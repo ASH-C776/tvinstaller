@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 在线更新 APK 下载目录：filesDir/update/（应用私有目录，卸载随应用清除） -->
+    <files-path name="update" path="update/" />
+</paths>

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +35,7 @@ import com.tvinstaller.ui.screens.AppsScreen
 import com.tvinstaller.ui.settings.SettingsScreen
 import com.tvinstaller.ui.theme.ThemeMode
 import com.tvinstaller.ui.theme.TVInstallerTheme
+import com.tvinstaller.ui.update.UpdateDialog
 
 private enum class ScreenName { HOME, APPS, SETTINGS }
 
@@ -65,7 +68,11 @@ class MainActivity : ComponentActivity() {
         lifecycle.addObserver(object : LifecycleEventObserver {
             override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
                 when (event) {
-                    Lifecycle.Event.ON_START -> AppGraph.adb.startKeeper()
+                    Lifecycle.Event.ON_START -> {
+                        AppGraph.adb.startKeeper()
+                        // 应用内在线更新：进程内只启动一次，内部有 5s 延迟与 24h 节流
+                        AppGraph.update.startAutoCheck()
+                    }
                     Lifecycle.Event.ON_STOP -> AppGraph.adb.stopKeeper()
                     else -> {}
                 }
@@ -77,6 +84,11 @@ class MainActivity : ComponentActivity() {
                 // 遥控 = 常驻主页；应用/设置是全屏页；安装是底部弹层
                 var screen by rememberSaveable { mutableStateOf(ScreenName.HOME) }
                 var sheet by rememberSaveable { mutableStateOf(SheetName.NONE) }
+                val updateState by AppGraph.update.uiState.collectAsState()
+
+                // 上报当前页面，供自动更新判断“回到主页面再弹窗”
+                LaunchedEffect(screen) { AppGraph.update.setCurrentScreen(screen.name) }
+
                 // 手势/按键返回：非主页一律先回主页，主页才退出（弹层由 ModalBottomSheet 自行接管返回）
                 BackHandler(enabled = screen != ScreenName.HOME) {
                     screen = ScreenName.HOME
@@ -115,6 +127,14 @@ class MainActivity : ComponentActivity() {
                     SheetName.INSTALL -> InstallSheet(onDismiss = { sheet = SheetName.NONE })
                     SheetName.NONE -> Unit
                 }
+                // 在线更新弹窗挂在最外层，设置页手动检查时也能覆盖显示
+                UpdateDialog(
+                    state = updateState,
+                    onDownload = { AppGraph.update.download(it) },
+                    onDismiss = { AppGraph.update.dismiss(it) },
+                    onRetry = { AppGraph.update.retry(it) },
+                    onCancelFailed = { AppGraph.update.cancelFailed() },
+                )
             }
         }
     }

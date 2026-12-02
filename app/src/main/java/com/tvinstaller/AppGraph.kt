@@ -3,6 +3,7 @@ package com.tvinstaller
 import android.content.Context
 import com.tvinstaller.adb.AdbManager
 import com.tvinstaller.data.Prefs
+import com.tvinstaller.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,6 +15,8 @@ object AppGraph {
         private set
     lateinit var adb: AdbManager
         private set
+    lateinit var update: UpdateManager
+        private set
 
     /** 应用级协程作用域（自动连接等全局任务） */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -21,6 +24,7 @@ object AppGraph {
     fun init(context: Context) {
         prefs = Prefs(context.applicationContext)
         adb = AdbManager(context.applicationContext)
+        update = UpdateManager(context.applicationContext)
     }
 
     /** App 启动即自动连接默认 IP（无默认 IP 时静默跳过） */

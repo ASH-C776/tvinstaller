@@ -6,6 +6,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// 版本号三段数字，versionCode 用公式 major*10000 + minor*100 + patch（与客户端 parseVersionCode 一字不差）
+val appVersionName = "0.1.4"
+val appVersionCode = appVersionName
+    .split(".")
+    .map { it.toInt() }
+    .let {
+        it.getOrElse(0) { 0 } * 10000 +
+            it.getOrElse(1) { 0 } * 100 +
+            it.getOrElse(2) { 0 }
+    }
+
 // Release 签名：读取根目录 keystore.properties（不入 git）；缺文件时跳过签名
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
@@ -20,8 +31,8 @@ android {
         applicationId = "com.tvinstaller"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.4"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     signingConfigs {
@@ -75,5 +86,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("dev.mobile:dadb:2.0.0")
+    // 应用内在线更新：独立 HTTP 客户端访问 Gitee/GitHub Release 并下载 APK
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }
