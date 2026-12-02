@@ -4,25 +4,31 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 电视屏幕（白色圆角矩形） -->
+    <!-- 电视屏幕（白色描边圆角矩形，填充透明透出底色） -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M30,34 h48 a4,4 0 0 1 4,4 v26 a4,4 0 0 1 -4,4 h-48 a4,4 0 0 1 -4,-4 v-26 a4,4 0 0 1 4,-4 z" />
-    <!-- 屏内镂空字母 TV（背景蓝色线条，圆头描边） -->
-    <path
-        android:strokeColor="#3D5A80"
-        android:strokeWidth="6"
-        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
         android:strokeLineJoin="round"
-        android:pathData="M41,44 H67 M54,44 V63 M45,58 L54,67 L63,58" />
-    <!-- 绿色状态点（已连接/装好） -->
-    <path
-        android:fillColor="#7FD1A5"
-        android:pathData="M70,60.5 m-4.5,0 a4.5,4.5 0 1 1 9,0 a4.5,4.5 0 1 1 -9,0" />
-    <!-- 电视脚（细线） -->
+        android:pathData="M27,30 H81 A6,6 0 0 1 87,36 V68 A6,6 0 0 1 81,74 H27 A6,6 0 0 1 21,68 V36 A6,6 0 0 1 27,30 Z" />
+    <!-- 电视支架（白色细线） -->
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="3"
+        android:strokeWidth="4"
         android:strokeLineCap="round"
-        android:pathData="M47,70 V77 M61,70 V77 M43,77 H65" />
+        android:pathData="M44,74 V79 M64,74 V79 M40,79 H68" />
+    <!-- 屏内 2×2 应用方块：三块白 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45.5,41 H49.5 A2.5,2.5 0 0 1 52,43.5 V47.5 A2.5,2.5 0 0 1 49.5,50 H45.5 A2.5,2.5 0 0 1 43,47.5 V43.5 A2.5,2.5 0 0 1 45.5,41 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58.5,41 H62.5 A2.5,2.5 0 0 1 65,43.5 V47.5 A2.5,2.5 0 0 1 62.5,50 H58.5 A2.5,2.5 0 0 1 56,47.5 V43.5 A2.5,2.5 0 0 1 58.5,41 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45.5,54 H49.5 A2.5,2.5 0 0 1 52,56.5 V60.5 A2.5,2.5 0 0 1 49.5,63 H45.5 A2.5,2.5 0 0 1 43,60.5 V56.5 A2.5,2.5 0 0 1 45.5,54 Z" />
+    <!-- 右下亮黄方块（新装/重点应用点缀） -->
+    <path
+        android:fillColor="#FFD166"
+        android:pathData="M58.5,54 H62.5 A2.5,2.5 0 0 1 65,56.5 V60.5 A2.5,2.5 0 0 1 62.5,63 H58.5 A2.5,2.5 0 0 1 56,60.5 V56.5 A2.5,2.5 0 0 1 58.5,54 Z" />
 </vector>
