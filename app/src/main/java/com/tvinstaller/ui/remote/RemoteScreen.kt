@@ -105,7 +105,7 @@ import kotlin.math.hypot
 /* ---------------- 布局尺码：全部走布局约束，不写屏幕百分比坐标 ---------------- */
 private val OkKeySize = 76.dp
 private val HomeKeySize = 68.dp
-private val KeyGap = 56.dp
+private val KeyGap = 76.dp
 private val GroupBottomPad = 56.dp  // 整组底边距
 private val PillGap = 8.dp          // 主页键与两侧胶囊的间距
 
