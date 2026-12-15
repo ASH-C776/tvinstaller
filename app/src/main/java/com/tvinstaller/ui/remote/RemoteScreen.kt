@@ -108,17 +108,18 @@ private val HomeKeySize = 68.dp
 private val KeyGap = 76.dp
 private val GroupBottomPad = 56.dp  // 整组底边距
 private val PillGap = 8.dp          // 主页键与两侧胶囊的间距
-
-// OK 键中心距底 = 56 + 68 + 36 + 38 = 198dp（方向轨道的圆心对齐它）
-private val OkCenterFromBottom = GroupBottomPad + HomeKeySize + KeyGap + OkKeySize / 2
+private val ToolKeyHeight = 48.dp   // 上排工具键（音量/关机/截屏）
+private val ToolKeyGap = 8.dp
+private val ToolToOkGap = 34.dp     // 工具条与 OK 键之间的空档
 
 /**
  * 遥控主页（手势版）。
  *
+ *  - 上排工具条：音量 −/+、关机、截屏，底边就是 OK 区的上边界
  *  - OK 键：单击 = 确认；按住滑动 = 方向（越阈值吸附锁定，保持不动则连发）
  *  - 主页键：单击 = 主页；向左拖 = 返回；向右拖 = 菜单
  *
- * 布局原则：两键由同一个 Column 排布，位置只由 padding 与尺寸决定；
+ * 布局原则：三段由同一个 Column 排布，位置只由 padding 与尺寸决定；
  * 命中区反向读取键的实测位置，所以改布局时命中区自动跟着走，不会错位。
  */
 @Composable
@@ -155,7 +156,12 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
     var okBottomY by remember { mutableFloatStateOf(0f) }
     var homeTopY by remember { mutableFloatStateOf(0f) }
     var homeBottomY by remember { mutableFloatStateOf(0f) }
+    // 上排工具条（音量/关机/截屏）的实测位置：它的底边就是 OK 区的上边界
+    var toolTopY by remember { mutableFloatStateOf(0f) }
+    var toolBottomY by remember { mutableFloatStateOf(0f) }
     val midY = if (okBottomY > 0f && homeTopY > 0f) (okBottomY + homeTopY) / 2f else 0f
+    val halfToolGapPx = with(LocalDensity.current) { (ToolToOkGap / 2).toPx() }
+    val toolLineY = if (toolTopY > 0f) toolTopY - halfToolGapPx else 0f
 
     var repeatJob by remember { mutableStateOf<Job?>(null) }
 
@@ -270,7 +276,8 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                         }
                         val y = down.position.y
                         val mid = (okBottomY + homeTopY) / 2f
-                        val topGuard = okTopY - 90.dp.toPx()
+                        // 上边界 = 上排工具条底边：工具条自己处理点击，父层别抢成 OK 区
+                        val topGuard = if (toolBottomY > 0f) toolBottomY else okTopY - 90.dp.toPx()
 
                         if (y < topGuard) {
                             waitForUpOrCancellation()
@@ -419,11 +426,6 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.weight(1f))
-                    ScreenshotButton(
-                        onClick = onScreenshotClick,
-                        enabled = !isCapturing,
-                        capturing = isCapturing,
-                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 ConnectionStatusBar(
@@ -435,8 +437,27 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
             }
 
             /* ---------- 分界线：极淡渐变，平时几乎不可见 ---------- */
+            val lineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+            // 上排工具条与 OK 区之间，同一条线
+            if (toolLineY > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .offset(y = with(density) { toolLineY.toDp() })
+                        .background(
+                            Brush.horizontalGradient(
+                                0.00f to Color.Transparent,
+                                0.24f to lineColor,
+                                0.50f to lineColor,
+                                0.76f to lineColor,
+                                1.00f to Color.Transparent,
+                            ),
+                        ),
+                )
+            }
             if (midY > 0f) {
-                val lineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -507,15 +528,17 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 animationSpec = tween(180, easing = FastOutSlowInEasing),
                 label = "trackAlpha",
             )
-            if (trackAlpha > 0.01f) {
+            if (trackAlpha > 0.01f && okBottomY > 0f) {
+                // 圆心跟着 OK 键的实测中心走：上面多了工具条，OK 键会整体上移，不能再写死距底距离
+                val okCenterPx = (okTopY + okBottomY) / 2f
                 DirectionTrack(
                     alpha = trackAlpha,
                     lockedDir = lockedDir,
                     primary = MaterialTheme.colorScheme.primary,
                     base = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = OkCenterFromBottom - 119.dp)
+                        .align(Alignment.TopCenter)
+                        .offset(y = with(density) { (okCenterPx - 119.dp.toPx()).toDp() })
                         .size(238.dp),
                 )
             }
@@ -527,6 +550,23 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     .padding(bottom = GroupBottomPad),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                /* ---------- 上排工具条：音量 / 关机 / 截屏 ---------- */
+                RemoteToolBar(
+                    enabled = connected,
+                    capturing = isCapturing,
+                    onVolumeDown = { Haptics.tick(); fire(RemoteOps.KEY_VOLUME_DOWN) },
+                    onVolumeUp = { Haptics.tick(); fire(RemoteOps.KEY_VOLUME_UP) },
+                    onPower = { Haptics.arm(); fire(RemoteOps.KEY_POWER) },
+                    onShot = onScreenshotClick,
+                    modifier = Modifier.onGloballyPositioned { c ->
+                        val p = c.positionInWindow()
+                        toolTopY = p.y - boxTopWin
+                        toolBottomY = toolTopY + c.size.height
+                    },
+                )
+
+                Spacer(Modifier.height(ToolToOkGap))
+
                 val okScale by animateFloatAsState(
                     targetValue = if (okPressed) 0.95f else 1f,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -840,6 +880,211 @@ private fun HomeGlyph(modifier: Modifier = Modifier) {
     }
 }
 
+/* ---------------- 上排工具条：音量 / 关机 / 截屏 ---------------- */
+
+@Composable
+private fun RemoteToolBar(
+    enabled: Boolean,
+    capturing: Boolean,
+    onVolumeDown: () -> Unit,
+    onVolumeUp: () -> Unit,
+    onPower: () -> Unit,
+    onShot: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(ToolKeyGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VolumeKey(enabled = enabled, onVolumeDown = onVolumeDown, onVolumeUp = onVolumeUp)
+        ToolKey(
+            label = "关机",
+            enabled = enabled,
+            onDown = onPower,
+            icon = { m, c -> PowerIcon(modifier = m, color = c) },
+        )
+        ScreenshotButton(
+            onClick = onShot,
+            enabled = enabled && !capturing,
+            capturing = capturing,
+        )
+    }
+}
+
+/** 一个胶囊两半：左「音量 −」右「音量 +」，中点哪半发哪半 */
+@Composable
+private fun VolumeKey(
+    enabled: Boolean,
+    onVolumeDown: () -> Unit,
+    onVolumeUp: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f),
+        ),
+        modifier = Modifier
+            .height(ToolKeyHeight)
+            .width(128.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VolumeHalf(
+                label = "音量 −",
+                enabled = enabled,
+                onDown = onVolumeDown,
+                modifier = Modifier.weight(1f).fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(18.dp)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)),
+            )
+            VolumeHalf(
+                label = "音量 +",
+                enabled = enabled,
+                onDown = onVolumeUp,
+                modifier = Modifier.weight(1f).fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VolumeHalf(
+    label: String,
+    enabled: Boolean,
+    onDown: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .background(
+                if (pressed) MaterialTheme.colorScheme.primary.copy(alpha = 0.9f) else Color.Transparent,
+            )
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    onDown()
+                    waitForUpOrCancellation()
+                    pressed = false
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (pressed) Color.White else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** 单个工具键：48dp 高、14dp 圆角，按下变主色并轻微缩一下 */
+@Composable
+private fun ToolKey(
+    label: String,
+    enabled: Boolean,
+    onDown: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp = 86.dp,
+    icon: (@Composable (Modifier, Color) -> Unit)? = null,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "toolScale",
+    )
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (pressed) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f),
+        ),
+        modifier = modifier
+            .height(ToolKeyHeight)
+            .width(width)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (enabled) 1f else 0.4f
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    onDown()
+                    waitForUpOrCancellation()
+                    pressed = false
+                }
+            },
+    ) {
+        val fg = if (pressed) Color.White else MaterialTheme.colorScheme.onSurface
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                icon(Modifier.size(15.dp), fg)
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = fg,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PowerIcon(
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = w * 0.12f
+        drawArc(
+            color = color,
+            startAngle = -58f,
+            sweepAngle = 296f,
+            useCenter = false,
+            topLeft = Offset(w * 0.14f, h * 0.18f),
+            size = Size(w * 0.72f, h * 0.72f),
+            style = Stroke(width = sw, cap = StrokeCap.Round),
+        )
+        drawLine(
+            color = color,
+            start = Offset(w * 0.5f, h * 0.06f),
+            end = Offset(w * 0.5f, h * 0.46f),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
 @Composable
 private fun ScreenshotButton(
     onClick: () -> Unit,
@@ -850,7 +1095,7 @@ private fun ScreenshotButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 1.06f else 1f,
+        targetValue = if (pressed && enabled) 0.96f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "shotScale",
     )
@@ -863,17 +1108,23 @@ private fun ScreenshotButton(
         label = "spin",
     )
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = Color.White,
-        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(14.dp),
+        color = if (pressed || capturing) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f),
+        ),
         modifier = modifier
-            .height(54.dp)
-            .width(54.dp)
+            .height(ToolKeyHeight)
+            .width(86.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (enabled) 1f else 0.55f
+                alpha = if (enabled) 1f else 0.4f
             }
             .clickable(
                 interactionSource = interactionSource,
@@ -885,19 +1136,20 @@ private fun ScreenshotButton(
                 },
             ),
     ) {
-        Column(
+        val fg = if (pressed || capturing) Color.White else MaterialTheme.colorScheme.onSurface
+        Row(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
             if (capturing) {
                 Canvas(
                     modifier = Modifier
-                        .size(19.dp)
+                        .size(15.dp)
                         .graphicsLayer { rotationZ = spin },
                 ) {
                     drawArc(
-                        color = Color.White,
+                        color = fg,
                         startAngle = 0f,
                         sweepAngle = 290f,
                         useCenter = false,
@@ -905,13 +1157,13 @@ private fun ScreenshotButton(
                     )
                 }
             } else {
-                CameraIcon(modifier = Modifier.size(19.dp), color = Color.White)
+                CameraIcon(modifier = Modifier.size(15.dp), color = fg)
             }
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 text = if (capturing) "截屏中" else "截屏",
-                color = Color.White,
-                fontSize = 9.sp,
+                color = fg,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
         }

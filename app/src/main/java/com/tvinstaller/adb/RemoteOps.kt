@@ -19,6 +19,9 @@ object RemoteOps {
     const val KEY_BACK = 4
     const val KEY_HOME = 3
     const val KEY_MENU = 82
+    const val KEY_VOLUME_UP = 24
+    const val KEY_VOLUME_DOWN = 25
+    const val KEY_POWER = 26
 
     /** 发送按键事件；失败返回 false */
     suspend fun keyEvent(dadb: Dadb, keyCode: Int): Boolean =
