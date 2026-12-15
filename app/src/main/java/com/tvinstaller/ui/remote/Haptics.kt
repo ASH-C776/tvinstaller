@@ -14,6 +14,7 @@ import android.os.VibratorManager
  *
  * 强度分级（与设计稿一致）：
  *  - [tick]    12ms / 60   单击确认、单格方向、回死区
+ *  - [step]    9ms / 55    音量拖动期间每格一次
  *  - [bump]    15ms / 110  方向吸附锁定、换方向
  *  - [unlock]  28ms / 170  进入方向模式
  *  - [arm]     20ms / 130  主页键拖到返回/菜单阈值
@@ -65,6 +66,9 @@ object Haptics {
     }
 
     fun tick() = one(12, 60)
+
+    /** 音量拖动：极轻一记，跟 150ms 的调音节奏走，长时间拖也不麻手 */
+    fun step() = one(9, 55)
 
     fun bump() = one(15, 110)
 

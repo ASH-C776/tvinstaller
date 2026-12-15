@@ -1032,6 +1032,14 @@ private fun VolumeKey(
             sweep.animateTo(1f, animationSpec = tween(680, easing = LinearEasing))
         }
     }
+    // 拖动期间的节奏震动：每 150ms 一记轻震，跟调音节奏对齐，拖久了也不麻手
+    LaunchedEffect(slideDir) {
+        if (slideDir == 0) return@LaunchedEffect
+        while (true) {
+            Haptics.step()
+            delay(150)
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
