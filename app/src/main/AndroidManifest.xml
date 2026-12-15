@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 手势遥控的触觉反馈（吸附、连发、失败提示） -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 应用内在线更新：下载 APK 后拉起系统安装器（Android 8+ 还需用户在系统设置允许“安装未知应用”） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 仅 Android 9 及以下截屏保存需要（10+ 走 MediaStore 免权限） -->

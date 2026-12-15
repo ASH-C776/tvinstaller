@@ -24,6 +24,21 @@ object RemoteOps {
     suspend fun keyEvent(dadb: Dadb, keyCode: Int): Boolean =
         runCatching { dadb.shell("input keyevent $keyCode") }.map { it.exitCode == 0 }.getOrDefault(false)
 
+    /**
+     * 一次 shell 连续发送 [count] 个相同按键。
+     *
+     * Android 的 `input` 命令每次执行都要冷启动一次 ART 虚拟机（100~300ms），
+     * 一条命令塞多个 keycode 可以把这段开销摊薄，等效间隔降到几十毫秒，
+     * 这是滑动连发不卡顿的关键。
+     */
+    suspend fun keyEventBurst(dadb: Dadb, keyCode: Int, count: Int): Boolean {
+        if (count <= 0) return true
+        val codes = List(count) { keyCode.toString() }.joinToString(" ")
+        return runCatching { dadb.shell("input keyevent $codes") }
+            .map { it.exitCode == 0 }
+            .getOrDefault(false)
+    }
+
     /** 截屏：返回 PNG 字节；失败返回 null。临时文件写入 shell 可写的 /data/local/tmp。 */
     suspend fun screencap(dadb: Dadb): ByteArray? {
         return runCatching {
