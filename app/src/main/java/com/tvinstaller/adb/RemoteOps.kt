@@ -1,12 +1,15 @@
 package com.tvinstaller.adb
 
-import android.util.Base64
 import dadb.Dadb
+import java.io.File
 
 /**
  * 遥控操作封装：keyevent / 截屏。
- * 截屏采用「设备端 screencap 到文件 → base64 回传 → 删除」，
- * 避免 shell 文本通道传输二进制导致损坏。
+ *
+ * 截屏走「设备端 screencap 到文件 → sync 协议拉回二进制 → 删临时文件」。
+ * 早期版本用 base64 走 shell 文本通道回传，几十 MB 级的 PNG 转成 base64 后
+ * 在 PTY 上读极慢，遇到大屏 4K 图时 shell 流迟迟不 EOF，界面就会一直转圈，
+ * 因此改成 pull 直传二进制。
  */
 object RemoteOps {
 
@@ -22,6 +25,8 @@ object RemoteOps {
     const val KEY_VOLUME_UP = 24
     const val KEY_VOLUME_DOWN = 25
     const val KEY_POWER = 26
+
+    private const val SHOT_PATH = "/data/local/tmp/tvi_shot.png"
 
     /** 发送按键事件；失败返回 false */
     suspend fun keyEvent(dadb: Dadb, keyCode: Int): Boolean =
@@ -42,14 +47,27 @@ object RemoteOps {
             .getOrDefault(false)
     }
 
-    /** 截屏：返回 PNG 字节；失败返回 null。临时文件写入 shell 可写的 /data/local/tmp。 */
-    suspend fun screencap(dadb: Dadb): ByteArray? {
+    /**
+     * 截屏：返回 PNG 字节；失败返回 null。
+     *
+     * [cacheDir] 用于落一份本地临时文件，pull 完成即删。
+     */
+    suspend fun screencap(dadb: Dadb, cacheDir: File): ByteArray? {
+        val local = File(cacheDir, "tvi_screencap.png")
         return runCatching {
-            val out = dadb.shell(
-                "screencap -p /data/local/tmp/tvi_shot.png && base64 /data/local/tmp/tvi_shot.png; rm -f /data/local/tmp/tvi_shot.png",
-            ).allOutput.trim()
-            if (out.isEmpty()) return null
-            Base64.decode(out, Base64.DEFAULT).takeIf { it.isNotEmpty() }
+            // 1) 设备端截图
+            val shot = dadb.shell("screencap -p $SHOT_PATH")
+            if (shot.exitCode != 0) {
+                return@runCatching null
+            }
+            // 2) sync 协议直拉二进制，避免 base64 文本通道
+            if (local.exists()) local.delete()
+            dadb.pull(local, SHOT_PATH)
+            // 3) 清理设备端临时文件，失败无所谓
+            runCatching { dadb.shell("rm -f $SHOT_PATH") }
+            val bytes = if (local.exists()) local.readBytes() else null
+            local.delete()
+            bytes?.takeIf { it.size > 512 }
         }.getOrNull()
     }
 }

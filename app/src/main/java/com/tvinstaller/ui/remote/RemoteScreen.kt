@@ -1,6 +1,7 @@
 package com.tvinstaller.ui.remote
 
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,6 +19,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -59,6 +61,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -67,10 +71,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -99,6 +105,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -145,6 +152,10 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
 
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     var isCapturing by remember { mutableStateOf(false) }
+    // 截图成功后的缩略图（2 秒自动消失）
+    var shotPreview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var shotPreviewJob by remember { mutableStateOf<Job?>(null) }
+    var shotCenterPage by remember { mutableStateOf(Offset.Zero) }
 
     var okPressed by remember { mutableStateOf(false) }
     var dirMode by remember { mutableStateOf(false) }
@@ -230,17 +241,31 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
         isCapturing = true
         message = null
         scope.launch {
-            val bytes = AppGraph.adb.withConnection { RemoteOps.screencap(it) }
+            // 兜底超时：无线 ADB 半死时 pull 可能永不返回，不能让按钮一直转圈
+            val bytes = withTimeoutOrNull(15_000L) {
+                AppGraph.adb.withConnection { RemoteOps.screencap(it, context.cacheDir) }
+            }
             isCapturing = false
             if (bytes == null) {
-                message = "截屏失败，请检查连接"
+                message = "截屏失败或超时，请检查连接后重试"
                 Haptics.fail()
-            } else {
-                val name = "电视截图_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
-                val saved = MediaSaver.savePng(context, bytes, name)
-                message = if (saved) "已保存到 相册/电视截屏" else "截屏已生成但保存失败（无权限？）"
-                if (saved) Haptics.done() else Haptics.fail()
+                return@launch
             }
+            val name = "电视截图_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
+            val saved = MediaSaver.savePng(context, bytes, name)
+            message = if (saved) "已保存到 相册/电视截屏" else "截屏已生成但保存失败（无权限？）"
+            // 成功后在截屏键上方弹一张缩略图，2 秒后自动收起
+            runCatching {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let {
+                    shotPreview = it.asImageBitmap()
+                    shotPreviewJob?.cancel()
+                    shotPreviewJob = scope.launch {
+                        delay(2000)
+                        shotPreview = null
+                    }
+                }
+            }
+            if (saved) Haptics.done() else Haptics.fail()
         }
     }
 
@@ -555,6 +580,33 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 }
             }
 
+            /* ---------- 截图缩略图：贴在截屏键上方，2 秒自动收起 ---------- */
+            shotPreview?.let { img ->
+                if (shotCenterPage != Offset.Zero) {
+                    val wDp = 120.dp
+                    val ratio = if (img.width > 0) img.height.toFloat() / img.width.toFloat() else 0.5625f
+                    val hDp = wDp * ratio.coerceIn(0.42f, 0.8f)
+                    val cx = with(density) { (shotCenterPage.x - boxLeftWin).toDp() }
+                    val cy = with(density) { (shotCenterPage.y - boxTopWin).toDp() }
+                    Image(
+                        bitmap = img,
+                        contentDescription = "截图预览",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(
+                                x = cx - wDp / 2,
+                                y = cy - ToolKeySize / 2 - 14.dp - hDp,
+                            )
+                            .width(wDp)
+                            .height(hDp)
+                            .shadow(12.dp, RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White),
+                    )
+                }
+            }
+
             /* ---------- 三段整组：上区工具条 / 中区 OK / 下区主页 ---------- */
             Column(
                 modifier = Modifier
@@ -580,6 +632,7 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     onPowerHoldProgress = { powerHold = it },
                     onPowerCenter = { powerCenterPage = it },
                     onShot = onScreenshotClick,
+                    onShotCenter = { shotCenterPage = it },
                     modifier = Modifier.onGloballyPositioned { c ->
                         val p = c.positionInWindow()
                         toolTopY = p.y - boxTopWin
@@ -965,6 +1018,7 @@ private fun RemoteToolBar(
     onPowerHoldProgress: (Float) -> Unit,
     onPowerCenter: (Offset) -> Unit,
     onShot: () -> Unit,
+    onShotCenter: (Offset) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -994,6 +1048,7 @@ private fun RemoteToolBar(
             enabled = enabled && !capturing,
             capturing = capturing,
             color = if (dark) DarkKeyTeal else LightKeyTeal,
+            onCenter = onShotCenter,
         )
     }
 }
@@ -1323,6 +1378,7 @@ private fun ScreenshotButton(
     capturing: Boolean,
     color: Color,
     modifier: Modifier = Modifier,
+    onCenter: (Offset) -> Unit = {},
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -1349,6 +1405,10 @@ private fun ScreenshotButton(
         border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
         modifier = modifier
             .size(ToolKeySize)
+            .onGloballyPositioned { c ->
+                val p = c.positionInWindow()
+                onCenter(Offset(p.x + c.size.width / 2f, p.y + c.size.height / 2f))
+            }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
