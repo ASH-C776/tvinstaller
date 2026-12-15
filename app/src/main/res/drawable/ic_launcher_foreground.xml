@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 整体缩放 0.80 并以画布中心居中，四周留出安全边距，避免电视撑到图标边缘 -->
+    <group
+        android:scaleX="0.80"
+        android:scaleY="0.80"
+        android:pivotX="54"
+        android:pivotY="54">
+        <!-- 电视屏幕（白色描边圆角矩形，填充透明透出底色） -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="4"
+            android:strokeLineJoin="round"
+            android:pathData="M27,30 H81 A6,6 0 0 1 87,36 V68 A6,6 0 0 1 81,74 H27 A6,6 0 0 1 21,68 V36 A6,6 0 0 1 27,30 Z" />
+        <!-- 电视支架（白色细线） -->
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="4"
+            android:strokeLineCap="round"
+            android:pathData="M44,74 V79 M64,74 V79 M40,79 H68" />
+        <!-- 屏内 2×2 应用方块：三块白 -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M45.5,41 H49.5 A2.5,2.5 0 0 1 52,43.5 V47.5 A2.5,2.5 0 0 1 49.5,50 H45.5 A2.5,2.5 0 0 1 43,47.5 V43.5 A2.5,2.5 0 0 1 45.5,41 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M58.5,41 H62.5 A2.5,2.5 0 0 1 65,43.5 V47.5 A2.5,2.5 0 0 1 62.5,50 H58.5 A2.5,2.5 0 0 1 56,47.5 V43.5 A2.5,2.5 0 0 1 58.5,41 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M45.5,54 H49.5 A2.5,2.5 0 0 1 52,56.5 V60.5 A2.5,2.5 0 0 1 49.5,63 H45.5 A2.5,2.5 0 0 1 43,60.5 V56.5 A2.5,2.5 0 0 1 45.5,54 Z" />
+        <!-- 右下亮黄方块（新装/重点应用点缀） -->
+        <path
+            android:fillColor="#FFD166"
+            android:pathData="M58.5,54 H62.5 A2.5,2.5 0 0 1 65,56.5 V60.5 A2.5,2.5 0 0 1 62.5,63 H58.5 A2.5,2.5 0 0 1 56,60.5 V56.5 A2.5,2.5 0 0 1 58.5,54 Z" />
+    </group>
+</vector>
