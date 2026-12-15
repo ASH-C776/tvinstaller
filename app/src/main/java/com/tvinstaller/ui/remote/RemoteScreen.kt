@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -591,10 +592,35 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 Spacer(Modifier.height(LineGap - OkKeySize / 2 - LineStroke / 2))
 
                 val okScale by animateFloatAsState(
-                    targetValue = if (okPressed) 0.95f else 1f,
+                    targetValue = when {
+                        dirMode -> 0.9f
+                        okPressed -> 0.95f
+                        else -> 1f
+                    },
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "okScale",
                 )
+                // 锁定方向后，OK 键朝那个方向「推」一小段，给摇杆式的按压反馈
+                val snapPx = with(density) { 9.dp.toPx() }
+                val snapX = when {
+                    !dirMode -> 0f
+                    lockedDir == RemoteOps.KEY_DPAD_LEFT -> -snapPx
+                    lockedDir == RemoteOps.KEY_DPAD_RIGHT -> snapPx
+                    else -> 0f
+                }
+                val snapY = when {
+                    !dirMode -> 0f
+                    lockedDir == RemoteOps.KEY_DPAD_UP -> -snapPx
+                    lockedDir == RemoteOps.KEY_DPAD_DOWN -> snapPx
+                    else -> 0f
+                }
+                val okGlyph = when {
+                    dirMode && lockedDir == RemoteOps.KEY_DPAD_UP -> "▲"
+                    dirMode && lockedDir == RemoteOps.KEY_DPAD_DOWN -> "▼"
+                    dirMode && lockedDir == RemoteOps.KEY_DPAD_LEFT -> "◀"
+                    dirMode && lockedDir == RemoteOps.KEY_DPAD_RIGHT -> "▶"
+                    else -> "OK"
+                }
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
@@ -609,16 +635,16 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                         .graphicsLayer {
                             scaleX = okScale
                             scaleY = okScale
-                            translationX = dragXs
-                            translationY = dragYs
+                            translationX = dragXs + snapX
+                            translationY = dragYs + snapY
                             alpha = if (connected) 1f else 0.4f
                         },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = "OK",
+                            text = okGlyph,
                             color = Color.White,
-                            fontSize = 20.sp,
+                            fontSize = if (dirMode) 22.sp else 20.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp,
                         )
@@ -982,6 +1008,30 @@ private fun VolumeKey(
     onRepeatStop: () -> Unit,
 ) {
     var slideDir by remember { mutableIntStateOf(0) }   // -1 减 / 1 加，用来点亮对应那半
+    var engaged by remember { mutableStateOf(false) }   // 手指是否落在键上
+
+    val scale by animateFloatAsState(
+        targetValue = if (engaged) 1.06f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "volScale",
+    )
+    val glow by animateFloatAsState(
+        targetValue = if (engaged) 1f else 0f,
+        animationSpec = tween(120),
+        label = "volGlow",
+    )
+    // 拖动时底部白条从中心朝拖动方向扫动，表示「正在连续调音量」
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(slideDir) {
+        if (slideDir == 0) {
+            sweep.snapTo(0f)
+            return@LaunchedEffect
+        }
+        while (true) {
+            sweep.snapTo(0f)
+            sweep.animateTo(1f, animationSpec = tween(680, easing = LinearEasing))
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -989,9 +1039,29 @@ private fun VolumeKey(
         border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
         modifier = Modifier
             .size(ToolKeySize)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (enabled) 1f else 0.4f
+            },
     ) {
         Box(contentAlignment = Alignment.Center) {
+            // 按下：整键提亮，像被「抓住」
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = 0.13f * glow)),
+            )
+            // 拖动方向那一半再压一层亮光
+            if (slideDir != 0) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.5f)
+                        .align(if (slideDir > 0) Alignment.CenterEnd else Alignment.CenterStart)
+                        .background(Color.White.copy(alpha = 0.2f)),
+                )
+            }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 SpeakerIcon(modifier = Modifier.size(24.dp), color = Color.White)
                 Spacer(Modifier.height(4.dp))
@@ -999,15 +1069,35 @@ private fun VolumeKey(
                     Text(
                         text = "−",
                         color = Color.White.copy(alpha = if (slideDir == -1) 1f else 0.75f),
-                        fontSize = 14.sp,
+                        fontSize = if (slideDir == -1) 18.sp else 14.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.width(26.dp))
                     Text(
                         text = "+",
                         color = Color.White.copy(alpha = if (slideDir == 1) 1f else 0.75f),
-                        fontSize = 14.sp,
+                        fontSize = if (slideDir == 1) 18.sp else 14.sp,
                         fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            // 底部扫动条：只在拖动时出现
+            if (slideDir != 0) {
+                val p = sweep.value.coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 7.dp)
+                        .fillMaxWidth(0.56f)
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
+                    contentAlignment = if (slideDir > 0) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(p.coerceAtLeast(0.06f))
+                            .fillMaxHeight()
+                            .background(Color.White, RoundedCornerShape(2.dp)),
                     )
                 }
             }
@@ -1020,6 +1110,7 @@ private fun VolumeKey(
                         val threshold = 12.dp.toPx()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            engaged = true
                             var dir = 0
                             var fired = false
                             try {
@@ -1046,6 +1137,7 @@ private fun VolumeKey(
                             } finally {
                                 onRepeatStop()
                                 slideDir = 0
+                                engaged = false
                                 if (!fired) {
                                     Haptics.tick()
                                     onStep(1)
