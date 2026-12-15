@@ -7,7 +7,7 @@ plugins {
 }
 
 // 版本号三段数字，versionCode 用公式 major*10000 + minor*100 + patch（与客户端 parseVersionCode 一字不差）
-val appVersionName = "0.1.4"
+val appVersionName = "0.2.0"
 val appVersionCode = appVersionName
     .split(".")
     .map { it.toInt() }
