@@ -61,6 +61,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -620,10 +621,6 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     enabled = connected,
                     dark = dark,
                     capturing = isCapturing,
-                    onVolumeStep = { step ->
-                        Haptics.tick()
-                        fire(if (step < 0) RemoteOps.KEY_VOLUME_DOWN else RemoteOps.KEY_VOLUME_UP)
-                    },
                     onVolumeRepeatStart = { step ->
                         startRepeat(if (step < 0) RemoteOps.KEY_VOLUME_DOWN else RemoteOps.KEY_VOLUME_UP)
                     },
@@ -1011,7 +1008,6 @@ private fun RemoteToolBar(
     enabled: Boolean,
     dark: Boolean,
     capturing: Boolean,
-    onVolumeStep: (Int) -> Unit,
     onVolumeRepeatStart: (Int) -> Unit,
     onVolumeRepeatStop: () -> Unit,
     onPower: () -> Unit,
@@ -1029,7 +1025,6 @@ private fun RemoteToolBar(
         VolumeKey(
             enabled = enabled,
             dark = dark,
-            onStep = onVolumeStep,
             onRepeatStart = onVolumeRepeatStart,
             onRepeatStop = onVolumeRepeatStop,
         )
@@ -1053,12 +1048,11 @@ private fun RemoteToolBar(
     }
 }
 
-/** 音量键：与主页键同规格的 68dp 方块；在键面上左右拖动调音量，右滑加、左滑减，轻点加一格 */
+/** 音量键：按下后键面分裂成左右两个方向位——左「−」减音量、右「＋」加音量，按住连发、跨过中线即换向 */
 @Composable
 private fun VolumeKey(
     enabled: Boolean,
     dark: Boolean,
-    onStep: (Int) -> Unit,
     onRepeatStart: (Int) -> Unit,
     onRepeatStop: () -> Unit,
 ) {
@@ -1074,6 +1068,12 @@ private fun VolumeKey(
         targetValue = if (engaged) 1f else 0f,
         animationSpec = tween(120),
         label = "volGlow",
+    )
+    // 按下时常态图标淡出、左右方向位淡入
+    val split by animateFloatAsState(
+        targetValue = if (engaged) 1f else 0f,
+        animationSpec = tween(130),
+        label = "volSplit",
     )
     // 拖动时底部白条从中心朝拖动方向扫动，表示「正在连续调音量」
     val sweep = remember { Animatable(0f) }
@@ -1115,34 +1115,56 @@ private fun VolumeKey(
                     .fillMaxSize()
                     .background(Color.White.copy(alpha = 0.13f * glow)),
             )
-            // 拖动方向那一半再压一层亮光
-            if (slideDir != 0) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(0.5f)
-                        .align(if (slideDir > 0) Alignment.CenterEnd else Alignment.CenterStart)
-                        .background(Color.White.copy(alpha = 0.2f)),
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // 常态：喇叭 + −／＋，按住时整体淡出
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.alpha(1f - split),
+            ) {
                 SpeakerIcon(modifier = Modifier.size(24.dp), color = Color.White)
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "−",
-                        color = Color.White.copy(alpha = if (slideDir == -1) 1f else 0.75f),
-                        fontSize = if (slideDir == -1) 18.sp else 14.sp,
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.width(26.dp))
                     Text(
                         text = "+",
-                        color = Color.White.copy(alpha = if (slideDir == 1) 1f else 0.75f),
-                        fontSize = if (slideDir == 1) 18.sp else 14.sp,
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
+            }
+            // 按住：键面分裂成左右两个方向位，跟 OK 区方向锁定同一套语言
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(split)
+                    .padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VolDirCell(
+                    arrow = "◀",
+                    sign = "−",
+                    active = slideDir < 0,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .padding(horizontal = 3.dp)
+                        .width(1.dp)
+                        .fillMaxHeight(0.56f)
+                        .background(Color.White.copy(alpha = 0.25f)),
+                )
+                VolDirCell(
+                    arrow = "▶",
+                    sign = "＋",
+                    active = slideDir > 0,
+                    modifier = Modifier.weight(1f),
+                )
             }
             // 底部扫动条：只在拖动时出现
             if (slideDir != 0) {
@@ -1164,52 +1186,88 @@ private fun VolumeKey(
                     )
                 }
             }
-            // 拖动层：水平位移过阈值即锁定方向并连发，回到中位停
+            // 手势层：按下即以左右半区定方向并连发，手指跨过中线立即换向
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(enabled) {
                         if (!enabled) return@pointerInput
-                        val threshold = 12.dp.toPx()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             engaged = true
-                            var dir = 0
-                            var fired = false
+                            val halfW = size.width / 2f
+                            var dir = if (down.position.x >= halfW) 1 else -1
+                            slideDir = dir
+                            onRepeatStart(dir)
+                            Haptics.tick()
                             try {
                                 while (true) {
                                     val ev = awaitPointerEvent()
                                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!ch.pressed) break
-                                    val dx = ch.position.x - down.position.x
-                                    if (abs(dx) > threshold) {
-                                        val d = if (dx > 0) 1 else -1
-                                        if (d != dir) {
-                                            dir = d
-                                            slideDir = d
-                                            onRepeatStart(d)
-                                            Haptics.tick()
-                                            fired = true
-                                        }
-                                    } else if (dir != 0) {
-                                        dir = 0
-                                        slideDir = 0
-                                        onRepeatStop()
+                                    val d = if (ch.position.x >= halfW) 1 else -1
+                                    if (d != dir) {
+                                        dir = d
+                                        slideDir = d
+                                        onRepeatStart(d)
+                                        Haptics.bump()
                                     }
                                 }
                             } finally {
                                 onRepeatStop()
                                 slideDir = 0
                                 engaged = false
-                                if (!fired) {
-                                    Haptics.tick()
-                                    onStep(1)
-                                }
                             }
                         }
                     },
             )
         }
+    }
+}
+
+/** 音量键按住时的单个方向位：箭头 + 符号，选中的一侧提亮并轻微放大 */
+@Composable
+private fun VolDirCell(
+    arrow: String,
+    sign: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val bg by animateFloatAsState(
+        targetValue = if (active) 0.34f else 0.06f,
+        animationSpec = tween(110),
+        label = "volCellBg",
+    )
+    val cellScale by animateFloatAsState(
+        targetValue = if (active) 1f else 0.92f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "volCellScale",
+    )
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .graphicsLayer {
+                scaleX = cellScale
+                scaleY = cellScale
+            }
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = bg)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = arrow,
+            color = Color.White.copy(alpha = if (active) 1f else 0.55f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = sign,
+            color = Color.White.copy(alpha = if (active) 1f else 0.6f),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
