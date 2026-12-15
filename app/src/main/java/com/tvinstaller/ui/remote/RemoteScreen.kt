@@ -106,12 +106,11 @@ import kotlin.math.hypot
 private val OkKeySize = 76.dp
 private val HomeKeySize = 68.dp
 private val KeyGap = 36.dp
-private val GroupEndPad = 138.dp    // 整组右边距
 private val GroupBottomPad = 56.dp  // 整组底边距
+private val PillGap = 8.dp          // 主页键与两侧胶囊的间距
 
-// 主页键中心距底 = 56 + 34 = 90dp；OK 键中心距底 = 56 + 68 + 36 + 38 = 198dp
+// OK 键中心距底 = 56 + 68 + 36 + 38 = 198dp（方向轨道的圆心对齐它）
 private val OkCenterFromBottom = GroupBottomPad + HomeKeySize + KeyGap + OkKeySize / 2
-private val OkCenterFromEnd = GroupEndPad + OkKeySize / 2
 
 /**
  * 遥控主页（手势版）。
@@ -515,11 +514,8 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     primary = MaterialTheme.colorScheme.primary,
                     base = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(
-                            end = OkCenterFromEnd - 119.dp,
-                            bottom = OkCenterFromBottom - 119.dp,
-                        )
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = OkCenterFromBottom - 119.dp)
                         .size(238.dp),
                 )
             }
@@ -527,8 +523,8 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
             /* ---------- 两键整组 ---------- */
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = GroupEndPad, bottom = GroupBottomPad),
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = GroupBottomPad),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val okScale by animateFloatAsState(
@@ -582,71 +578,65 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "homeTilt",
                 )
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = if (dark) DarkKeyTeal else LightKeyTeal,
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .size(HomeKeySize)
-                        .onGloballyPositioned { c ->
-                            val p = c.positionInWindow()
-                            homeTopY = p.y - boxTopWin
-                            homeBottomY = homeTopY + c.size.height
-                        }
-                        .graphicsLayer {
-                            scaleX = homeScale
-                            scaleY = homeScale
-                            rotationZ = homeTilt
-                            alpha = if (connected) 1f else 0.4f
-                        },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        HomeGlyph(modifier = Modifier.size(30.dp))
-                    }
-                }
-            }
+                val leftAlpha by animateFloatAsState(
+                    targetValue = when {
+                        homeArm == -1 -> 1f
+                        homePressed -> 0.42f
+                        else -> 0f
+                    },
+                    animationSpec = tween(140),
+                    label = "leftPill",
+                )
+                val rightAlpha by animateFloatAsState(
+                    targetValue = when {
+                        homeArm == 1 -> 1f
+                        homePressed -> 0.42f
+                        else -> 0f
+                    },
+                    animationSpec = tween(140),
+                    label = "rightPill",
+                )
 
-            /* ---------- 主页键左右胶囊 ---------- */
-            val leftAlpha by animateFloatAsState(
-                targetValue = when {
-                    homeArm == -1 -> 1f
-                    homePressed -> 0.42f
-                    else -> 0f
-                },
-                animationSpec = tween(140),
-                label = "leftPill",
-            )
-            val rightAlpha by animateFloatAsState(
-                targetValue = when {
-                    homeArm == 1 -> 1f
-                    homePressed -> 0.42f
-                    else -> 0f
-                },
-                animationSpec = tween(140),
-                label = "rightPill",
-            )
-            val pillBottom = GroupBottomPad + HomeKeySize / 2 - 14.dp
-            if (leftAlpha > 0.02f) {
-                ActionPill(
-                    text = "← 返回",
-                    active = homeArm == -1,
-                    activeColor = if (dark) DarkKeyPurple else LightKeyPurple,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = GroupEndPad + HomeKeySize + 8.dp + 66.dp, bottom = pillBottom)
-                        .graphicsLayer { alpha = leftAlpha },
-                )
-            }
-            if (rightAlpha > 0.02f) {
-                ActionPill(
-                    text = "菜单 →",
-                    active = homeArm == 1,
-                    activeColor = if (dark) DarkKeyBrick else LightKeyBrick,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = GroupEndPad + HomeKeySize + 8.dp, bottom = pillBottom)
-                        .graphicsLayer { alpha = rightAlpha },
-                )
+                // 主页键居中：两侧各留一个等宽胶囊位（透明时也占位），
+                // 这样键心始终落在屏幕中线上，胶囊出现也不会把键挤偏。
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ActionPill(
+                        text = "← 返回",
+                        active = homeArm == -1,
+                        activeColor = if (dark) DarkKeyPurple else LightKeyPurple,
+                        modifier = Modifier.graphicsLayer { alpha = leftAlpha },
+                    )
+                    Spacer(Modifier.width(PillGap))
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (dark) DarkKeyTeal else LightKeyTeal,
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .size(HomeKeySize)
+                            .onGloballyPositioned { c ->
+                                val p = c.positionInWindow()
+                                homeTopY = p.y - boxTopWin
+                                homeBottomY = homeTopY + c.size.height
+                            }
+                            .graphicsLayer {
+                                scaleX = homeScale
+                                scaleY = homeScale
+                                rotationZ = homeTilt
+                                alpha = if (connected) 1f else 0.4f
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            HomeGlyph(modifier = Modifier.size(30.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(PillGap))
+                    ActionPill(
+                        text = "菜单 →",
+                        active = homeArm == 1,
+                        activeColor = if (dark) DarkKeyBrick else LightKeyBrick,
+                        modifier = Modifier.graphicsLayer { alpha = rightAlpha },
+                    )
+                }
             }
 
             /* ---------- 底部提示 ---------- */
