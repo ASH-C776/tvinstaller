@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -57,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -65,6 +68,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -97,16 +102,25 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
 
+/* ---------------- 布局尺码：全部走布局约束，不写屏幕百分比坐标 ---------------- */
+private val OkKeySize = 76.dp
+private val HomeKeySize = 68.dp
+private val KeyGap = 36.dp
+private val GroupEndPad = 138.dp    // 整组右边距
+private val GroupBottomPad = 56.dp  // 整组底边距
+
+// 主页键中心距底 = 56 + 34 = 90dp；OK 键中心距底 = 56 + 68 + 36 + 38 = 198dp
+private val OkCenterFromBottom = GroupBottomPad + HomeKeySize + KeyGap + OkKeySize / 2
+private val OkCenterFromEnd = GroupEndPad + OkKeySize / 2
+
 /**
  * 遥控主页（手势版）。
  *
- * 只有两个键，用方向滑动替代原来的十字键：
- *  - OK 键：单击 = 确认；按住滑动 = 方向（越过 28dp 吸附锁定，保持不动则连发）
+ *  - OK 键：单击 = 确认；按住滑动 = 方向（越阈值吸附锁定，保持不动则连发）
  *  - 主页键：单击 = 主页；向左拖 = 返回；向右拖 = 菜单
  *
- * 盲操作前提：眼睛看电视、手不看屏幕。所以
- *  - 命中区是整块切屏（上 45%~73% 归 OK，76%~92% 归主页），不用瞄准
- *  - 每类反馈只管一件事：震动管「生效了」，视觉管「现在什么状态」
+ * 布局原则：两键由同一个 Column 排布，位置只由 padding 与尺寸决定；
+ * 命中区反向读取键的实测位置，所以改布局时命中区自动跟着走，不会错位。
  */
 @Composable
 fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
@@ -118,7 +132,6 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
     val dark = LocalIsDarkTheme.current
 
     val connected = adbState == AdbState.Connected
-    // 手势闭包生命周期长于单次重组，用 state 保证读到最新的连接状态
     var connectedNow by remember { mutableStateOf(connected) }
     LaunchedEffect(connected) { connectedNow = connected }
 
@@ -127,17 +140,23 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     var isCapturing by remember { mutableStateOf(false) }
 
-    // ---- 手势状态（驱动视觉） ----
     var okPressed by remember { mutableStateOf(false) }
     var dirMode by remember { mutableStateOf(false) }
     var lockedDir by remember { mutableStateOf(0) }
     var homePressed by remember { mutableStateOf(false) }
     var homeArm by remember { mutableStateOf(0) }   // -1 左（返回），1 右（菜单）
 
-    // 跟手位移：手势里直接写 state（手势作用域是受限挂起，不能调 Animatable.snapTo），
-    // 松手后由 animate() 在外部协程里回弹
+    // 跟手位移：幅度压小，避免键"飞"
     var dragXs by remember { mutableFloatStateOf(0f) }
     var dragYs by remember { mutableFloatStateOf(0f) }
+
+    // 键的实测位置（换算到页面坐标），命中区据此划分
+    var boxTopWin by remember { mutableFloatStateOf(0f) }
+    var okTopY by remember { mutableFloatStateOf(0f) }
+    var okBottomY by remember { mutableFloatStateOf(0f) }
+    var homeTopY by remember { mutableFloatStateOf(0f) }
+    var homeBottomY by remember { mutableFloatStateOf(0f) }
+    val midY = if (okBottomY > 0f && homeTopY > 0f) (okBottomY + homeTopY) / 2f else 0f
 
     var repeatJob by remember { mutableStateOf<Job?>(null) }
 
@@ -146,7 +165,6 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
         repeatJob = null
     }
 
-    /** 单次发送；失败时双震 + 文字提示，绝不静默失败 */
     fun fire(code: Int) {
         scope.launch {
             if (!connectedNow) {
@@ -164,7 +182,6 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
         }
     }
 
-    /** 方向锁定后的连发：前两发稍慢，之后收紧到 120ms，模拟按住节奏 */
     fun startRepeat(code: Int) {
         stopRepeat()
         repeatJob = scope.launch {
@@ -232,10 +249,10 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
     }
 
     val density = LocalDensity.current
-    val thresholdPx = with(density) { 28.dp.toPx() }
+    val thresholdPx = with(density) { 26.dp.toPx() }
     val previewPx = with(density) { 14.dp.toPx() }
-    val deadPx = with(density) { 20.dp.toPx() }
-    val maxDragPx = with(density) { 26.dp.toPx() }
+    val deadPx = with(density) { 18.dp.toPx() }
+    val maxDragPx = with(density) { 16.dp.toPx() }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(
@@ -244,26 +261,25 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(bottom = bottomContentPadding)
+                .onGloballyPositioned { boxTopWin = it.positionInWindow().y }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        val h = size.height.toFloat()
+                        if (okBottomY <= 0f || homeTopY <= 0f) {
+                            waitForUpOrCancellation()
+                            return@awaitEachGesture
+                        }
                         val y = down.position.y
-                        val okTop = h * 0.45f
-                        val okBottom = h * 0.73f
-                        val homeTop = h * 0.76f
-                        val homeBottom = h * 0.92f
+                        val mid = (okBottomY + homeTopY) / 2f
+                        val topGuard = okTopY - 90.dp.toPx()
 
-                        val inOk = y >= okTop && y <= okBottom
-                        val inHome = y >= homeTop && y <= homeBottom
-                        if (!inOk && !inHome) {
-                            // 顶部留白 / 中立带 / 底部导航区：不接管
+                        if (y < topGuard) {
                             waitForUpOrCancellation()
                             return@awaitEachGesture
                         }
 
-                        if (inOk) {
-                            /* ---------------- OK 键 ---------------- */
+                        if (y < mid) {
+                            /* ---------------- OK 区 ---------------- */
                             okPressed = true
                             message = null
                             val start = down.position
@@ -287,8 +303,8 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                                     val dy = ch.position.y - start.y
                                     val dist = hypot(dx, dy)
 
-                                    dragXs = (dx * 0.75f).coerceIn(-maxDragPx, maxDragPx)
-                                    dragYs = (dy * 0.75f).coerceIn(-maxDragPx, maxDragPx)
+                                    dragXs = (dx * 0.5f).coerceIn(-maxDragPx, maxDragPx)
+                                    dragYs = (dy * 0.5f).coerceIn(-maxDragPx, maxDragPx)
 
                                     if (locked == 0) {
                                         if (dist > thresholdPx) {
@@ -338,14 +354,13 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                                         animationSpec = spring(stiffness = Spring.StiffnessMedium),
                                     ) { v, _ -> dragYs = v }
                                 }
-                                // 从未进入方向模式 = 单击确认
                                 if (!wasDir) {
                                     Haptics.tick()
                                     fire(RemoteOps.KEY_DPAD_CENTER)
                                 }
                             }
                         } else {
-                            /* ---------------- 主页键 ---------------- */
+                            /* ---------------- 主页区 ---------------- */
                             homePressed = true
                             message = null
                             val start = down.position
@@ -387,141 +402,211 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     }
                 },
         ) {
-            val okX = maxWidth * 0.60f
-            val okY = maxHeight * 0.67f
-            val homeX = maxWidth * 0.60f
-            val homeY = maxHeight * 0.80f
-
-            /* ---------- 顶栏 ---------- */
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+            /* ---------- 顶栏：标题 + 截屏同一行，状态条独占下一行 ---------- */
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 20.dp, top = 4.dp),
-            )
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 16.dp, top = 2.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    ScreenshotButton(
+                        onClick = onScreenshotClick,
+                        enabled = !isCapturing,
+                        capturing = isCapturing,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                ConnectionStatusBar(
+                    state = adbState,
+                    ip = adbIp,
+                    retryCount = retryCount,
+                    onRetry = { AppGraph.adb.retryNow() },
+                )
+            }
 
-            ConnectionStatusBar(
-                state = adbState,
-                ip = adbIp,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 20.dp, top = 36.dp),
-                retryCount = retryCount,
-                onRetry = { AppGraph.adb.retryNow() },
-            )
+            /* ---------- 分界线：极淡渐变，平时几乎不可见 ---------- */
+            if (midY > 0f) {
+                val lineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .offset(y = with(density) { midY.toDp() })
+                        .background(
+                            Brush.horizontalGradient(
+                                0.00f to Color.Transparent,
+                                0.24f to lineColor,
+                                0.50f to lineColor,
+                                0.76f to lineColor,
+                                1.00f to Color.Transparent,
+                            ),
+                        ),
+                )
+            }
 
-            ScreenshotButton(
-                onClick = onScreenshotClick,
-                enabled = !isCapturing,
-                capturing = isCapturing,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = 16.dp, top = 0.dp),
+            /* ---------- 按下时中线两侧各淡亮一层，强化分界 ---------- */
+            val okGlow by animateFloatAsState(
+                targetValue = if (okPressed) 1f else 0f,
+                animationSpec = tween(160),
+                label = "okGlow",
             )
+            val homeGlow by animateFloatAsState(
+                targetValue = if (homePressed) 1f else 0f,
+                animationSpec = tween(160),
+                label = "homeGlow",
+            )
+            if (midY > 0f) {
+                val tint = MaterialTheme.colorScheme.primary
+                val bandPx = with(density) { 80.dp.toPx() }
+                if (okGlow > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .fillMaxWidth()
+                            .height(80.dp)
+                            .offset(y = with(density) { (midY - bandPx).toDp() })
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    1f to tint.copy(alpha = 0.06f * okGlow),
+                                ),
+                            ),
+                    )
+                }
+                if (homeGlow > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .fillMaxWidth()
+                            .height(80.dp)
+                            .offset(y = with(density) { midY.toDp() })
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to tint.copy(alpha = 0.06f * homeGlow),
+                                    1f to Color.Transparent,
+                                ),
+                            ),
+                    )
+                }
+            }
 
-            /* ---------- 方向轨道 ---------- */
+            /* ---------- 方向轨道：中心对准 OK 键 ---------- */
             val trackAlpha by animateFloatAsState(
                 targetValue = if (dirMode) 1f else 0f,
                 animationSpec = tween(180, easing = FastOutSlowInEasing),
                 label = "trackAlpha",
             )
-            DirectionTrack(
-                alpha = trackAlpha,
-                lockedDir = lockedDir,
-                primary = MaterialTheme.colorScheme.primary,
-                base = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .size(310.dp)
-                    .offset(x = okX - 155.dp, y = okY - 155.dp),
-            )
-
-            /* ---------- 方向模式提示 ---------- */
-            val hintAlpha by animateFloatAsState(
-                targetValue = if (dirMode) 1f else 0f,
-                animationSpec = tween(160),
-                label = "hintAlpha",
-            )
-            if (hintAlpha > 0.02f) {
-                Text(
-                    text = if (lockedDir == 0) "滑动选择方向 · 松手退出" else "已锁定 · 松手停止",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = hintAlpha),
+            if (trackAlpha > 0.01f) {
+                DirectionTrack(
+                    alpha = trackAlpha,
+                    lockedDir = lockedDir,
+                    primary = MaterialTheme.colorScheme.primary,
+                    base = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = maxHeight * 0.40f),
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = OkCenterFromEnd - 119.dp,
+                            bottom = OkCenterFromBottom - 119.dp,
+                        )
+                        .size(238.dp),
                 )
             }
 
-            /* ---------- OK 键 ---------- */
-            val okScale by animateFloatAsState(
-                targetValue = if (okPressed) 0.95f else 1f,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                label = "okScale",
-            )
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
+            /* ---------- 两键整组 ---------- */
+            Column(
                 modifier = Modifier
-                    .size(96.dp)
-                    .offset(x = okX - 48.dp, y = okY - 48.dp)
-                    .graphicsLayer {
-                        scaleX = okScale
-                        scaleY = okScale
-                        translationX = dragXs
-                        translationY = dragYs
-                        alpha = if (connected) 1f else 0.4f
-                    },
+                    .align(Alignment.BottomEnd)
+                    .padding(end = GroupEndPad, bottom = GroupBottomPad),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "OK",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp,
-                    )
+                val okScale by animateFloatAsState(
+                    targetValue = if (okPressed) 0.95f else 1f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "okScale",
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .size(OkKeySize)
+                        .onGloballyPositioned { c ->
+                            val p = c.positionInWindow()
+                            okTopY = p.y - boxTopWin
+                            okBottomY = okTopY + c.size.height
+                        }
+                        .graphicsLayer {
+                            scaleX = okScale
+                            scaleY = okScale
+                            translationX = dragXs
+                            translationY = dragYs
+                            alpha = if (connected) 1f else 0.4f
+                        },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "OK",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(KeyGap))
+
+                val homeScale by animateFloatAsState(
+                    targetValue = if (homePressed) 0.95f else 1f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "homeScale",
+                )
+                val homeTilt by animateFloatAsState(
+                    targetValue = when (homeArm) {
+                        -1 -> -5f
+                        1 -> 5f
+                        else -> 0f
+                    },
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "homeTilt",
+                )
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (dark) DarkKeyTeal else LightKeyTeal,
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .size(HomeKeySize)
+                        .onGloballyPositioned { c ->
+                            val p = c.positionInWindow()
+                            homeTopY = p.y - boxTopWin
+                            homeBottomY = homeTopY + c.size.height
+                        }
+                        .graphicsLayer {
+                            scaleX = homeScale
+                            scaleY = homeScale
+                            rotationZ = homeTilt
+                            alpha = if (connected) 1f else 0.4f
+                        },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        HomeGlyph(modifier = Modifier.size(30.dp))
+                    }
                 }
             }
 
-            /* ---------- 主页键 ---------- */
-            val homeScale by animateFloatAsState(
-                targetValue = if (homePressed) 0.95f else 1f,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                label = "homeScale",
-            )
-            val homeTilt by animateFloatAsState(
-                targetValue = when (homeArm) {
-                    -1 -> -6f
-                    1 -> 6f
-                    else -> 0f
-                },
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                label = "homeTilt",
-            )
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = if (dark) DarkKeyTeal else LightKeyTeal,
-                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
-                modifier = Modifier
-                    .size(88.dp)
-                    .offset(x = homeX - 44.dp, y = homeY - 44.dp)
-                    .graphicsLayer {
-                        scaleX = homeScale
-                        scaleY = homeScale
-                        rotationZ = homeTilt
-                        alpha = if (connected) 1f else 0.4f
-                    },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    HomeGlyph(modifier = Modifier.size(36.dp))
-                }
-            }
-
-            /* ---------- 主页键两侧胶囊 ---------- */
+            /* ---------- 主页键左右胶囊 ---------- */
             val leftAlpha by animateFloatAsState(
                 targetValue = when {
                     homeArm == -1 -> 1f
@@ -540,13 +625,15 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 animationSpec = tween(140),
                 label = "rightPill",
             )
+            val pillBottom = GroupBottomPad + HomeKeySize / 2 - 14.dp
             if (leftAlpha > 0.02f) {
                 ActionPill(
                     text = "← 返回",
                     active = homeArm == -1,
                     activeColor = if (dark) DarkKeyPurple else LightKeyPurple,
                     modifier = Modifier
-                        .offset(x = homeX - 126.dp, y = homeY - 15.dp)
+                        .align(Alignment.BottomEnd)
+                        .padding(end = GroupEndPad + HomeKeySize + 8.dp + 66.dp, bottom = pillBottom)
                         .graphicsLayer { alpha = leftAlpha },
                 )
             }
@@ -556,35 +643,28 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     active = homeArm == 1,
                     activeColor = if (dark) DarkKeyBrick else LightKeyBrick,
                     modifier = Modifier
-                        .offset(x = homeX + 54.dp, y = homeY - 15.dp)
+                        .align(Alignment.BottomEnd)
+                        .padding(end = GroupEndPad + HomeKeySize + 8.dp, bottom = pillBottom)
                         .graphicsLayer { alpha = rightAlpha },
                 )
             }
 
             /* ---------- 底部提示 ---------- */
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (!connected) {
-                    Text(
-                        text = "未连接电视，遥控功能不可用",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                message?.let {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+            val tip = when {
+                !connected -> "未连接电视，遥控不可用"
+                message != null -> message
+                else -> null
+            }
+            tip?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 6.dp),
+                )
             }
         }
     }
@@ -597,10 +677,6 @@ private fun dirOf(dx: Float, dy: Float): Int = if (abs(dx) > abs(dy)) {
     if (dy > 0) RemoteOps.KEY_DPAD_DOWN else RemoteOps.KEY_DPAD_UP
 }
 
-/**
- * 方向轨道：四条圆角短条 + 外端三角 + 中心死区环。
- * 跟随 [alpha] 淡入淡出；[lockedDir] 对应的一条高亮并加光晕。
- */
 @Composable
 private fun DirectionTrack(
     alpha: Float,
@@ -609,12 +685,11 @@ private fun DirectionTrack(
     base: Color,
     modifier: Modifier = Modifier,
 ) {
-    if (alpha <= 0.01f) return
     Canvas(modifier = modifier) {
         val c = center
-        val rIn = 62.dp.toPx()
-        val rOut = 138.dp.toPx()
-        val thick = 14.dp.toPx()
+        val rIn = 44.dp.toPx()
+        val rOut = 108.dp.toPx()
+        val thick = 12.dp.toPx()
         val radius = CornerRadius(thick / 2, thick / 2)
         val dim = base.copy(alpha = 0.13f * alpha)
         val hot = primary.copy(alpha = alpha)
@@ -623,15 +698,13 @@ private fun DirectionTrack(
 
         fun lit(dir: Int) = lockedDir == dir
 
-        // 中心死区环
         drawCircle(
-            color = base.copy(alpha = 0.18f * alpha),
-            radius = 32.dp.toPx(),
+            color = base.copy(alpha = 0.16f * alpha),
+            radius = 24.dp.toPx(),
             center = c,
             style = Stroke(width = 1.5.dp.toPx()),
         )
 
-        // 上
         if (lit(RemoteOps.KEY_DPAD_UP)) {
             drawRoundRect(
                 glow,
@@ -646,7 +719,6 @@ private fun DirectionTrack(
             size = Size(thick, rOut - rIn),
             cornerRadius = radius,
         )
-        // 下
         if (lit(RemoteOps.KEY_DPAD_DOWN)) {
             drawRoundRect(
                 glow,
@@ -661,7 +733,6 @@ private fun DirectionTrack(
             size = Size(thick, rOut - rIn),
             cornerRadius = radius,
         )
-        // 左
         if (lit(RemoteOps.KEY_DPAD_LEFT)) {
             drawRoundRect(
                 glow,
@@ -676,7 +747,6 @@ private fun DirectionTrack(
             size = Size(rOut - rIn, thick),
             cornerRadius = radius,
         )
-        // 右
         if (lit(RemoteOps.KEY_DPAD_RIGHT)) {
             drawRoundRect(
                 glow,
@@ -692,9 +762,8 @@ private fun DirectionTrack(
             cornerRadius = radius,
         )
 
-        // 外端三角
-        val a = 5.dp.toPx()
-        val gap = 8.dp.toPx()
+        val a = 4.5.dp.toPx()
+        val gap = 7.dp.toPx()
         fun tri(dir: Int) {
             val tint = if (lit(dir)) primary.copy(alpha = alpha) else base.copy(alpha = 0.2f * alpha)
             val p = Path()
@@ -730,7 +799,6 @@ private fun DirectionTrack(
     }
 }
 
-/** 主页键两侧的动作胶囊（返回 / 菜单） */
 @Composable
 private fun ActionPill(
     text: String,
@@ -739,26 +807,20 @@ private fun ActionPill(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(15.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (active) activeColor else MaterialTheme.colorScheme.surfaceVariant,
         border = if (active) null else BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f),
         ),
         modifier = modifier
-            .height(30.dp)
-            .width(72.dp)
-            .graphicsLayer {
-                if (active) {
-                    scaleX = 1.08f
-                    scaleY = 1.08f
-                }
-            },
+            .height(28.dp)
+            .width(66.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = text,
-                fontSize = 10.5.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -766,7 +828,6 @@ private fun ActionPill(
     }
 }
 
-/** 主页图标：线条风格，与截屏按钮的相机图标统一 */
 @Composable
 private fun HomeGlyph(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
@@ -778,26 +839,17 @@ private fun HomeGlyph(modifier: Modifier = Modifier) {
             lineTo(w * 0.5f, h * 0.16f)
             lineTo(w * 0.86f, h * 0.46f)
         }
-        drawPath(
-            roof,
-            Color.White,
-            style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+        drawPath(roof, Color.White, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
         val body = Path().apply {
             moveTo(w * 0.24f, h * 0.42f)
             lineTo(w * 0.24f, h * 0.84f)
             lineTo(w * 0.76f, h * 0.84f)
             lineTo(w * 0.76f, h * 0.42f)
         }
-        drawPath(
-            body,
-            Color.White,
-            style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+        drawPath(body, Color.White, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
-/** 截屏按钮：圆角方块 + 相机图标 + 文字；截图中转圈 */
 @Composable
 private fun ScreenshotButton(
     onClick: () -> Unit,
@@ -821,13 +873,13 @@ private fun ScreenshotButton(
         label = "spin",
     )
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.primary,
         contentColor = Color.White,
         border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
         modifier = modifier
-            .height(64.dp)
-            .width(64.dp)
+            .height(54.dp)
+            .width(54.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -851,7 +903,7 @@ private fun ScreenshotButton(
             if (capturing) {
                 Canvas(
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(19.dp)
                         .graphicsLayer { rotationZ = spin },
                 ) {
                     drawArc(
@@ -863,20 +915,19 @@ private fun ScreenshotButton(
                     )
                 }
             } else {
-                CameraIcon(modifier = Modifier.size(22.dp), color = Color.White)
+                CameraIcon(modifier = Modifier.size(19.dp), color = Color.White)
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = if (capturing) "截屏中" else "截屏",
                 color = Color.White,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Medium,
             )
         }
     }
 }
 
-/** 简约相机图标 */
 @Composable
 private fun CameraIcon(
     modifier: Modifier = Modifier,
