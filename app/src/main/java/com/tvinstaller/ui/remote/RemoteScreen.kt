@@ -50,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,17 +102,20 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
 /* ---------------- 布局尺码：全部走布局约束，不写屏幕百分比坐标 ---------------- */
 private val OkKeySize = 76.dp
 private val HomeKeySize = 68.dp
-private val KeyGap = 76.dp
+/** 统一线距：任一区域的按键中心到最近那条分割线的距离 */
+private val LineGap = 76.dp
+private val LineStroke = 1.dp
 private val GroupBottomPad = 56.dp  // 整组底边距
 private val PillGap = 8.dp          // 主页键与两侧胶囊的间距
-private val ToolKeySize = 68.dp     // 上排工具键：与主页键同尺寸同圆角
-private val ToolKeyGap = 16.dp
-private val ToolToOkGap = 44.dp     // 工具条与 OK 键之间的空档，分割线落在中间
+private val ToolKeySize = 68.dp     // 上区工具键：与主页键同尺寸同圆角
+private val ToolKeyGap = 28.dp      // 上区三个键之间留得比下区更松
 
 /**
  * 遥控主页（手势版）。
@@ -153,16 +157,18 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
 
     // 键的实测位置（换算到页面坐标），命中区据此划分
     var boxTopWin by remember { mutableFloatStateOf(0f) }
+    var boxLeftWin by remember { mutableFloatStateOf(0f) }
     var okTopY by remember { mutableFloatStateOf(0f) }
     var okBottomY by remember { mutableFloatStateOf(0f) }
     var homeTopY by remember { mutableFloatStateOf(0f) }
     var homeBottomY by remember { mutableFloatStateOf(0f) }
-    // 上排工具条（音量/关机/截屏）的实测位置：它的底边就是 OK 区的上边界
+    // 上排工具条（音量/关机/截屏）的实测位置
     var toolTopY by remember { mutableFloatStateOf(0f) }
     var toolBottomY by remember { mutableFloatStateOf(0f) }
+    // 关机键长按：0→1 进度 + 键心（聚拢动效以它为中心）
+    var powerHold by remember { mutableFloatStateOf(0f) }
+    var powerCenterPage by remember { mutableStateOf(Offset.Zero) }
     val midY = if (okBottomY > 0f && homeTopY > 0f) (okBottomY + homeTopY) / 2f else 0f
-    val halfToolGapPx = with(LocalDensity.current) { (ToolToOkGap / 2).toPx() }
-    val toolLineY = if (toolBottomY > 0f) toolBottomY + halfToolGapPx else 0f
 
     var repeatJob by remember { mutableStateOf<Job?>(null) }
 
@@ -267,7 +273,10 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(bottom = bottomContentPadding)
-                .onGloballyPositioned { boxTopWin = it.positionInWindow().y }
+                .onGloballyPositioned {
+                    boxTopWin = it.positionInWindow().y
+                    boxLeftWin = it.positionInWindow().x
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -277,8 +286,8 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                         }
                         val y = down.position.y
                         val mid = (okBottomY + homeTopY) / 2f
-                        // 上边界 = 上排工具条底边：工具条自己处理点击，父层别抢成 OK 区
-                        val topGuard = if (toolBottomY > 0f) toolBottomY else okTopY - 90.dp.toPx()
+                        // 上边界 = 第一条分割线（上区与 OK 区之间），线以上交给上区的键自己处理
+                        val topGuard = okTopY - with(density) { (LineGap - OkKeySize / 2).toPx() }
 
                         if (y < topGuard) {
                             waitForUpOrCancellation()
@@ -437,45 +446,7 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 )
             }
 
-            /* ---------- 分界线：极淡渐变，平时几乎不可见 ---------- */
-            val lineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
-            // 上排工具条与 OK 区之间，同一条线
-            if (toolLineY > 0f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .offset(y = with(density) { toolLineY.toDp() })
-                        .background(
-                            Brush.horizontalGradient(
-                                0.00f to Color.Transparent,
-                                0.24f to lineColor,
-                                0.50f to lineColor,
-                                0.76f to lineColor,
-                                1.00f to Color.Transparent,
-                            ),
-                        ),
-                )
-            }
-            if (midY > 0f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .offset(y = with(density) { midY.toDp() })
-                        .background(
-                            Brush.horizontalGradient(
-                                0.00f to Color.Transparent,
-                                0.24f to lineColor,
-                                0.50f to lineColor,
-                                0.76f to lineColor,
-                                1.00f to Color.Transparent,
-                            ),
-                        ),
-                )
-            }
+            /* ---------- 两条分界线现在作为布局元素放在三段 Column 里，保证线距严格相等 ---------- */
 
             /* ---------- 按下时中线两侧各淡亮一层，强化分界 ---------- */
             val okGlow by animateFloatAsState(
@@ -544,21 +515,69 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 )
             }
 
-            /* ---------- 两键整组 ---------- */
+            /* ---------- 关机长按：大圈从四周向键心聚拢，收进键内才真的关机 ---------- */
+            if (powerHold > 0.01f && powerCenterPage != Offset.Zero) {
+                val prim = MaterialTheme.colorScheme.primary
+                val centerPage = Offset(powerCenterPage.x - boxLeftWin, powerCenterPage.y - boxTopWin)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val p = powerHold
+                    val keyR = ToolKeySize.toPx() / 2f
+                    val r = keyR + (keyR * 2.4f - keyR) * (1f - p)
+                    val alpha = 0.32f + 0.63f * p
+                    drawCircle(
+                        color = prim.copy(alpha = alpha),
+                        radius = r,
+                        center = centerPage,
+                        style = Stroke(
+                            width = (3.dp.toPx() * (1f - 0.5f * p)).coerceAtLeast(1.dp.toPx()),
+                        ),
+                    )
+                    drawCircle(
+                        color = prim.copy(alpha = alpha * 0.45f),
+                        radius = r + 7.dp.toPx(),
+                        center = centerPage,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                    // 8 条径向短线，跟着圆一起往键心收
+                    repeat(8) { i ->
+                        val ang = (i * Math.PI / 4.0).toFloat()
+                        val inset = r + 8.dp.toPx()
+                        val len = (ToolKeySize.toPx() * 0.42f) * (1f - p) + 2.dp.toPx()
+                        drawLine(
+                            color = prim.copy(alpha = alpha * 0.85f),
+                            start = Offset(centerPage.x + cos(ang) * inset, centerPage.y + sin(ang) * inset),
+                            end = Offset(centerPage.x + cos(ang) * (inset + len), centerPage.y + sin(ang) * (inset + len)),
+                            strokeWidth = 2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+            }
+
+            /* ---------- 三段整组：上区工具条 / 中区 OK / 下区主页 ---------- */
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
                     .padding(bottom = GroupBottomPad),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                /* ---------- 上排工具条：音量 / 关机 / 截屏 ---------- */
+                /* ---------- 上区：音量 / 关机 / 截屏 ---------- */
                 RemoteToolBar(
                     enabled = connected,
                     dark = dark,
                     capturing = isCapturing,
-                    onVolumeDown = { Haptics.tick(); fire(RemoteOps.KEY_VOLUME_DOWN) },
-                    onVolumeUp = { Haptics.tick(); fire(RemoteOps.KEY_VOLUME_UP) },
-                    onPower = { Haptics.arm(); fire(RemoteOps.KEY_POWER) },
+                    onVolumeStep = { step ->
+                        Haptics.tick()
+                        fire(if (step < 0) RemoteOps.KEY_VOLUME_DOWN else RemoteOps.KEY_VOLUME_UP)
+                    },
+                    onVolumeRepeatStart = { step ->
+                        startRepeat(if (step < 0) RemoteOps.KEY_VOLUME_DOWN else RemoteOps.KEY_VOLUME_UP)
+                    },
+                    onVolumeRepeatStop = { stopRepeat() },
+                    onPower = { fire(RemoteOps.KEY_POWER) },
+                    onPowerHoldProgress = { powerHold = it },
+                    onPowerCenter = { powerCenterPage = it },
                     onShot = onScreenshotClick,
                     modifier = Modifier.onGloballyPositioned { c ->
                         val p = c.positionInWindow()
@@ -567,7 +586,9 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     },
                 )
 
-                Spacer(Modifier.height(ToolToOkGap))
+                Spacer(Modifier.height(LineGap - ToolKeySize / 2 - LineStroke / 2))
+                FadeLine()
+                Spacer(Modifier.height(LineGap - OkKeySize / 2 - LineStroke / 2))
 
                 val okScale by animateFloatAsState(
                     targetValue = if (okPressed) 0.95f else 1f,
@@ -604,7 +625,9 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     }
                 }
 
-                Spacer(Modifier.height(KeyGap))
+                Spacer(Modifier.height(LineGap - OkKeySize / 2 - LineStroke / 2))
+                FadeLine()
+                Spacer(Modifier.height(LineGap - HomeKeySize / 2 - LineStroke / 2))
 
                 val homeScale by animateFloatAsState(
                     targetValue = if (homePressed) 0.95f else 1f,
@@ -700,6 +723,26 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
             }
         }
     }
+}
+
+/** 三段之间的分界线：中间实、两头淡，1dp，作为布局元素参与排布 */
+@Composable
+private fun FadeLine(modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(LineStroke)
+            .background(
+                Brush.horizontalGradient(
+                    0.00f to Color.Transparent,
+                    0.24f to color,
+                    0.50f to color,
+                    0.76f to color,
+                    1.00f to Color.Transparent,
+                ),
+            ),
+    )
 }
 
 /** 位移 → 方向键 keycode（取主轴，避免斜向抖动） */
@@ -889,9 +932,12 @@ private fun RemoteToolBar(
     enabled: Boolean,
     dark: Boolean,
     capturing: Boolean,
-    onVolumeDown: () -> Unit,
-    onVolumeUp: () -> Unit,
+    onVolumeStep: (Int) -> Unit,
+    onVolumeRepeatStart: (Int) -> Unit,
+    onVolumeRepeatStop: () -> Unit,
     onPower: () -> Unit,
+    onPowerHoldProgress: (Float) -> Unit,
+    onPowerCenter: (Offset) -> Unit,
     onShot: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -903,8 +949,9 @@ private fun RemoteToolBar(
         VolumeKey(
             enabled = enabled,
             dark = dark,
-            onVolumeDown = onVolumeDown,
-            onVolumeUp = onVolumeUp,
+            onStep = onVolumeStep,
+            onRepeatStart = onVolumeRepeatStart,
+            onRepeatStop = onVolumeRepeatStop,
         )
         ToolKey(
             label = "关机",
@@ -912,6 +959,9 @@ private fun RemoteToolBar(
             color = if (dark) DarkKeyBrick else LightKeyBrick,
             onDown = onPower,
             icon = { m, c -> PowerIcon(modifier = m, color = c) },
+            holdMillis = 2000,
+            onHoldProgress = onPowerHoldProgress,
+            onCenter = onPowerCenter,
         )
         ScreenshotButton(
             onClick = onShot,
@@ -922,39 +972,16 @@ private fun RemoteToolBar(
     }
 }
 
-/** 音量键：与主页键同规格的 68dp 方块，喇叭图标 + 左右两半点，点左减、点右加 */
+/** 音量键：与主页键同规格的 68dp 方块；在键面上左右拖动调音量，右滑加、左滑减，轻点加一格 */
 @Composable
 private fun VolumeKey(
     enabled: Boolean,
     dark: Boolean,
-    onVolumeDown: () -> Unit,
-    onVolumeUp: () -> Unit,
+    onStep: (Int) -> Unit,
+    onRepeatStart: (Int) -> Unit,
+    onRepeatStop: () -> Unit,
 ) {
-    var pressedLeft by remember { mutableStateOf(false) }
-    var pressedRight by remember { mutableStateOf(false) }
-
-    @Composable
-    fun Half(
-        pressed: Boolean,
-        onDown: () -> Unit,
-        setPressed: (Boolean) -> Unit,
-        modifier: Modifier = Modifier,
-    ) {
-        Box(
-            modifier = modifier
-                .background(if (pressed) Color.White.copy(alpha = 0.18f) else Color.Transparent)
-                .pointerInput(enabled) {
-                    if (!enabled) return@pointerInput
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        setPressed(true)
-                        onDown()
-                        waitForUpOrCancellation()
-                        setPressed(false)
-                    }
-                },
-        )
-    }
+    var slideDir by remember { mutableIntStateOf(0) }   // -1 减 / 1 加，用来点亮对应那半
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -969,25 +996,64 @@ private fun VolumeKey(
                 SpeakerIcon(modifier = Modifier.size(24.dp), color = Color.White)
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("−", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "−",
+                        color = Color.White.copy(alpha = if (slideDir == -1) 1f else 0.75f),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                     Spacer(Modifier.width(26.dp))
-                    Text("+", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "+",
+                        color = Color.White.copy(alpha = if (slideDir == 1) 1f else 0.75f),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
-            Row(modifier = Modifier.fillMaxSize()) {
-                Half(
-                    pressed = pressedLeft,
-                    onDown = onVolumeDown,
-                    setPressed = { pressedLeft = it },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-                Half(
-                    pressed = pressedRight,
-                    onDown = onVolumeUp,
-                    setPressed = { pressedRight = it },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-            }
+            // 拖动层：水平位移过阈值即锁定方向并连发，回到中位停
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(enabled) {
+                        if (!enabled) return@pointerInput
+                        val threshold = 12.dp.toPx()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var dir = 0
+                            var fired = false
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!ch.pressed) break
+                                    val dx = ch.position.x - down.position.x
+                                    if (abs(dx) > threshold) {
+                                        val d = if (dx > 0) 1 else -1
+                                        if (d != dir) {
+                                            dir = d
+                                            slideDir = d
+                                            onRepeatStart(d)
+                                            Haptics.tick()
+                                            fired = true
+                                        }
+                                    } else if (dir != 0) {
+                                        dir = 0
+                                        slideDir = 0
+                                        onRepeatStop()
+                                    }
+                                }
+                            } finally {
+                                onRepeatStop()
+                                slideDir = 0
+                                if (!fired) {
+                                    Haptics.tick()
+                                    onStep(1)
+                                }
+                            }
+                        }
+                    },
+            )
         }
     }
 }
@@ -1043,6 +1109,9 @@ private fun ToolKey(
     onDown: () -> Unit,
     icon: @Composable (Modifier, Color) -> Unit,
     modifier: Modifier = Modifier,
+    holdMillis: Int = 0,
+    onHoldProgress: (Float) -> Unit = {},
+    onCenter: (Offset) -> Unit = {},
 ) {
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -1050,25 +1119,55 @@ private fun ToolKey(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "toolScale",
     )
+
+    // 需要长按的键：按下后每 16ms 推进一次进度，走满 holdMillis 才真正触发，中途松手归零取消
+    if (holdMillis > 0) {
+        LaunchedEffect(pressed) {
+            if (!pressed) {
+                onHoldProgress(0f)
+                return@LaunchedEffect
+            }
+            val t0 = SystemClock.elapsedRealtime()
+            while (true) {
+                val p = ((SystemClock.elapsedRealtime() - t0).toFloat() / holdMillis).coerceIn(0f, 1f)
+                onHoldProgress(p)
+                if (p >= 1f) {
+                    Haptics.arm()
+                    onDown()
+                    break
+                }
+                delay(16)
+            }
+        }
+    }
+
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = color,
         border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
         modifier = modifier
             .size(ToolKeySize)
+            .onGloballyPositioned { c ->
+                val p = c.positionInWindow()
+                onCenter(Offset(p.x + c.size.width / 2f, p.y + c.size.height / 2f))
+            }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.4f
             }
-            .pointerInput(enabled) {
+            .pointerInput(enabled, holdMillis) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     pressed = true
-                    onDown()
+                    if (holdMillis <= 0) {
+                        Haptics.tick()
+                        onDown()
+                    }
                     waitForUpOrCancellation()
                     pressed = false
+                    if (holdMillis > 0) onHoldProgress(0f)
                 }
             },
     ) {
