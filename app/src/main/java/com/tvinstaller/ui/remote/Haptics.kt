@@ -18,6 +18,7 @@ import android.os.VibratorManager
  *  - [unlock]  28ms / 170  进入方向模式
  *  - [arm]     20ms / 130  主页键拖到返回/菜单阈值
  *  - [done]    35ms / 150  截屏完成
+ *  - [power]   45ms+30ms   关机键长按满、真正发出关机
  *  - [fail]    双短震       发送失败、未连接
  *
  * 连发期间不震动：每 120ms 震一次会让手麻木，反馈全部交给视觉。
@@ -72,6 +73,9 @@ object Haptics {
     fun arm() = one(20, 130)
 
     fun done() = one(35, 150)
+
+    /** 关机键长按满：重震一下再补一记短震，明确「已经发出去了」 */
+    fun power() = pattern(longArrayOf(0, 45, 55, 30), intArrayOf(0, 255, 0, 190))
 
     /** 双短震：失败专用，静默失败是最糟糕的体验 */
     fun fail() = pattern(longArrayOf(0, 20, 60, 20), intArrayOf(0, 200, 0, 200))

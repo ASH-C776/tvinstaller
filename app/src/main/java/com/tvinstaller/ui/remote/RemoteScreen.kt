@@ -985,7 +985,7 @@ private fun RemoteToolBar(
             color = if (dark) DarkKeyBrick else LightKeyBrick,
             onDown = onPower,
             icon = { m, c -> PowerIcon(modifier = m, color = c) },
-            holdMillis = 2000,
+            holdMillis = 1500,
             onHoldProgress = onPowerHoldProgress,
             onCenter = onPowerCenter,
         )
@@ -1224,7 +1224,7 @@ private fun ToolKey(
                 val p = ((SystemClock.elapsedRealtime() - t0).toFloat() / holdMillis).coerceIn(0f, 1f)
                 onHoldProgress(p)
                 if (p >= 1f) {
-                    Haptics.arm()
+                    Haptics.power()
                     onDown()
                     break
                 }
