@@ -632,8 +632,10 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 /* ---------- 上区：关机 / 截屏 ---------- */
+                // 左右宽度被这两枚键平均分成 3 份：左留白 = 键间距 = 右留白
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(ToolKeyGap),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ToolKey(
