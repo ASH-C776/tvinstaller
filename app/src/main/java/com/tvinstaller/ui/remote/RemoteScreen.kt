@@ -118,8 +118,10 @@ import kotlin.math.sin
 /* ---------------- 布局尺码：全部走布局约束，不写屏幕百分比坐标 ---------------- */
 private val OkKeySize = 76.dp
 private val HomeKeySize = 68.dp
-/** 统一线距：任一区域的按键中心到最近那条分割线的距离 */
-private val LineGap = 76.dp
+/** 统一线距：任一按键的**边缘**到最近那条分割线的距离（各键等距，不按键大小摊） */
+private val EdgeGap = 48.dp
+/** 屏太矮时的最小边缘距 */
+private val EdgeGapMin = 16.dp
 private val LineStroke = 1.dp
 private val GroupBottomPad = 56.dp  // 整组底边距
 private val PillGap = 8.dp          // 主页键与两侧胶囊的间距
@@ -129,8 +131,10 @@ private val ToolKeyGap = 28.dp      // 上区按键之间的间距
 private val VolKeySize = 68.dp
 /** 音量区的横向触控热区高度：键在其中居中，手指落在行的任意位置都能滑 */
 private val VolHotHeight = 96.dp
-/** 四区按键高度合计：上区 68 + 音量 68 + OK 76 + 主页 68 */
-private val KeyStackBase = 280.dp
+/** 四区按键高度合计：上区 68 + 音量热区 96 + OK 76 + 主页 68（音量按热区算，键在其中居中） */
+private val KeyStackBase = 308.dp
+/** 音量键上下各留出的热区余量：(96 − 68) / 2 */
+private val VolHotPad = (VolHotHeight - VolKeySize) / 2
 /** 顶部为标题与连接状态条预留的高度，四区线距据此自适应 */
 private val TopReserve = 148.dp
 
@@ -183,8 +187,8 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
     var okBottomY by remember { mutableFloatStateOf(0f) }
     var homeTopY by remember { mutableFloatStateOf(0f) }
     var homeBottomY by remember { mutableFloatStateOf(0f) }
-    // 上排（关机/截屏）的实测位置
-    var lineGapDp by remember { mutableStateOf(LineGap) }   // 四区线距，布局时按屏幕高度自适应
+    // 统一边缘距，布局时按屏幕高度自适应
+    var edgeGapDp by remember { mutableStateOf(EdgeGap) }
     // 关机键长按：0→1 进度 + 键心（聚拢动效以它为中心）
     var powerHold by remember { mutableFloatStateOf(0f) }
     var powerCenterPage by remember { mutableStateOf(Offset.Zero) }
@@ -320,8 +324,8 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                         }
                         val y = down.position.y
                         val mid = (okBottomY + homeTopY) / 2f
-                        // 上边界 = 第一条分割线（上区与 OK 区之间），线以上交给上区的键自己处理
-                        val topGuard = okTopY - with(density) { (lineGapDp - OkKeySize / 2).toPx() }
+                        // 上边界 = 音量区与 OK 区之间那条分割线，线以上交给音量区/上区自己处理
+                        val topGuard = okTopY - with(density) { (edgeGapDp + LineStroke / 2).toPx() }
 
                         if (y < topGuard) {
                             waitForUpOrCancellation()
@@ -616,10 +620,10 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
             }
 
             /* ---------- 四区整组：上区(关机/截屏) / 音量区 / 中区 OK / 下区主页 ---------- */
-            // 线距自适应：屏够高就保持 76dp 等距，放不下（横屏手机、平板）时按比例压缩，最低 20dp
-            val lineGap = ((maxHeight - TopReserve - GroupBottomPad - KeyStackBase) / 6)
-                .coerceIn(20.dp, LineGap)
-            LaunchedEffect(lineGap) { lineGapDp = lineGap }
+            // 统一边缘距：每个键的边缘到最近分割线的距离都相等，屏太矮时等比压缩
+            val edgeGap = ((maxHeight - TopReserve - GroupBottomPad - KeyStackBase - LineStroke * 3) / 6)
+                .coerceIn(EdgeGapMin, EdgeGap)
+            LaunchedEffect(edgeGap) { edgeGapDp = edgeGap }
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -651,9 +655,9 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     )
                 }
 
-                Spacer(Modifier.height(lineGap - ToolKeySize / 2 - LineStroke / 2))
+                Spacer(Modifier.height(edgeGap + LineStroke / 2))
                 FadeLine()
-                Spacer(Modifier.height(lineGap - VolKeySize / 2 - LineStroke / 2))
+                Spacer(Modifier.height((edgeGap - VolHotPad) + LineStroke / 2))
 
                 /* ---------- 音量区：独占一区，左滑减 / 右滑加 / 上滑静音 ---------- */
                 VolumeKey(
@@ -666,9 +670,9 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     onMute = { fire(RemoteOps.KEY_VOLUME_MUTE) },
                 )
 
-                Spacer(Modifier.height(lineGap - VolKeySize / 2 - LineStroke / 2))
+                Spacer(Modifier.height((edgeGap - VolHotPad) + LineStroke / 2))
                 FadeLine()
-                Spacer(Modifier.height(lineGap - OkKeySize / 2 - LineStroke / 2))
+                Spacer(Modifier.height(edgeGap + LineStroke / 2))
 
                 val okScale by animateFloatAsState(
                     targetValue = when {
@@ -730,9 +734,9 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     }
                 }
 
-                Spacer(Modifier.height(lineGap - OkKeySize / 2 - LineStroke / 2))
+                Spacer(Modifier.height(edgeGap + LineStroke / 2))
                 FadeLine()
-                Spacer(Modifier.height(lineGap - HomeKeySize / 2 - LineStroke / 2))
+                Spacer(Modifier.height(edgeGap + LineStroke / 2))
 
                 val homeScale by animateFloatAsState(
                     targetValue = if (homePressed) 0.95f else 1f,
