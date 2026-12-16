@@ -21,12 +21,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -93,6 +96,7 @@ import com.tvinstaller.AppGraph
 import com.tvinstaller.R
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.RemoteOps
+import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.components.ConnectionStatusBar
 import com.tvinstaller.ui.theme.DarkKeyBrick
 import com.tvinstaller.ui.theme.DarkKeyPurple
@@ -155,7 +159,11 @@ private const val TapHoldMs = 400L
  * 命中区反向读取键的实测位置，所以改布局时命中区自动跟着走，不会错位。
  */
 @Composable
-fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
+fun RemoteScreen(
+    bottomContentPadding: Dp = 0.dp,
+    /** 页面内有浮层（使用说明）展开时通知外层，让悬浮底栏先避让，别挡住弹层内容 */
+    onOverlayChange: (Boolean) -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val adbState by AppGraph.adb.state.collectAsState()
@@ -170,6 +178,9 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
     LaunchedEffect(Unit) { Haptics.init(context) }
 
     var message by rememberSaveable { mutableStateOf<String?>(null) }
+    // 使用说明弹层
+    var showHelp by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(showHelp) { onOverlayChange(showHelp) }
     var isCapturing by remember { mutableStateOf(false) }
     // 截图成功后的缩略图（2 秒自动消失）
     var shotPreview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -499,6 +510,7 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.weight(1f))
+                    HelpIcon(onClick = { showHelp = true })
                 }
                 Spacer(Modifier.height(8.dp))
                 ConnectionStatusBar(
@@ -858,6 +870,10 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 )
             }
         }
+    }
+
+    if (showHelp) {
+        RemoteHelpSheet(onDismiss = { showHelp = false })
     }
 }
 
@@ -1608,6 +1624,91 @@ private fun CameraIcon(
             radius = w * 0.10f,
             center = Offset(w * 0.5f, h * 0.55f),
             style = Stroke(width = sw),
+        )
+    }
+}
+
+/* ---------------- 使用说明：右上角叹号 + 弹层 ---------------- */
+
+/** 顶栏右上角的圆形感叹号入口 */
+@Composable
+private fun HelpIcon(onClick: () -> Unit) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        modifier = Modifier
+            .size(34.dp)               // 触控热区，视觉主体只有 20dp
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(20.dp)) {
+            // 与底栏图标同一套线条语言：8% 圆头描边、无填充
+            val sw = size.width * 0.08f
+            val ring = size.minDimension / 2f - sw / 2f
+            drawCircle(
+                color = tint,
+                radius = ring,
+                center = center,
+                style = Stroke(width = sw, cap = StrokeCap.Round),
+            )
+            val cx = center.x
+            drawLine(
+                color = tint,
+                start = Offset(cx, size.height * 0.30f),
+                end = Offset(cx, size.height * 0.54f),
+                strokeWidth = sw,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = tint,
+                radius = sw * 0.62f,
+                center = Offset(cx, size.height * 0.70f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RemoteHelpSheet(onDismiss: () -> Unit) {
+    AppSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Text(
+                text = "遥控怎么用",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(18.dp))
+            HelpItem("关机", "按住 1.5 秒才发出指令，中途松手立即取消。")
+            HelpItem("音量区", "左右滑动调节音量，右滑加、左滑减，按住不放会连续调；向上滑切换静音。")
+            HelpItem("方向区（OK 四周）", "在 OK 周围按住或滑动即发对应方向键，按住不动会连续走，松手停。")
+            HelpItem("OK 键", "0.4 秒内抬手 = 确认；按住超过 0.4 秒算犹豫，抬手不发。")
+            HelpItem("主页键", "点一下回主页（同样 0.4 秒内抬手才生效）；向左滑 = 返回，向右滑 = 菜单。")
+        }
+    }
+}
+
+@Composable
+private fun HelpItem(title: String, body: String) {
+    Column(modifier = Modifier.padding(bottom = 16.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 20.sp,
         )
     }
 }

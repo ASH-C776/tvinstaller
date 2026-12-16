@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
                 // 遥控 = 常驻主页；设置是全屏页；安装是底部弹层
                 var screen by rememberSaveable { mutableStateOf(ScreenName.HOME) }
                 var sheet by rememberSaveable { mutableStateOf(SheetName.NONE) }
+                // 遥控页内的浮层（使用说明）是否展开：展开时悬浮底栏先让开
+                var overlayOpen by remember { mutableStateOf(false) }
                 val updateState by AppGraph.update.uiState.collectAsState()
 
                 // 上报当前页面，供自动更新判断“回到主页面再弹窗”
@@ -104,7 +106,10 @@ class MainActivity : ComponentActivity() {
                         .background(MaterialTheme.colorScheme.background),
                 ) {
                     when (screen) {
-                        ScreenName.HOME -> RemoteScreen(bottomContentPadding = NavBarReservedSpace)
+                        ScreenName.HOME -> RemoteScreen(
+                            bottomContentPadding = NavBarReservedSpace,
+                            onOverlayChange = { overlayOpen = it },
+                        )
                         ScreenName.SETTINGS -> SettingsScreen(
                             onBack = { screen = ScreenName.HOME },
                             themeMode = themeMode,
@@ -114,8 +119,8 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
-                    // 悬浮导航条只在遥控主页出现；全屏页会自然盖住它
-                    if (screen == ScreenName.HOME) {
+                    // 悬浮导航条只在遥控主页出现；全屏页、说明弹层展开时都要让位
+                    if (screen == ScreenName.HOME && !overlayOpen) {
                         BottomNavBar(
                             onSelect = { item ->
                                 when (item) {

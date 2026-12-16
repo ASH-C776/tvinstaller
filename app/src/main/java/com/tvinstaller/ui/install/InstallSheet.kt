@@ -25,16 +25,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,6 +50,7 @@ import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.InstallOutcome
 import com.tvinstaller.adb.Installer
 import com.tvinstaller.data.RecentInstall
+import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.theme.DarkStatusGreen
 import com.tvinstaller.ui.theme.DarkStatusRed
 import com.tvinstaller.ui.theme.LightStatusGreen
@@ -82,7 +80,6 @@ private data class ParsedApk(
  * 安装弹层（底部 Sheet）：选 APK → 解析包名/版本/大小 → 安装；
  * 签名冲突时提示卸载重装；最近安装可一键重装。安装中不允许关闭弹层。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InstallSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -197,10 +194,7 @@ fun InstallSheet(onDismiss: () -> Unit) {
         )
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { if (!installing) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    AppSheet(onDismiss = { if (!installing) onDismiss() }) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
