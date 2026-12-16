@@ -124,7 +124,15 @@ private val LineStroke = 1.dp
 private val GroupBottomPad = 56.dp  // 整组底边距
 private val PillGap = 8.dp          // 主页键与两侧胶囊的间距
 private val ToolKeySize = 68.dp     // 上区工具键：与主页键同尺寸同圆角
-private val ToolKeyGap = 28.dp      // 上区三个键之间留得比下区更松
+private val ToolKeyGap = 28.dp      // 上区按键之间的间距
+/** 音量键：独占一区，尺寸与主页键一致 */
+private val VolKeySize = 68.dp
+/** 音量区的横向触控热区高度：键在其中居中，手指落在行的任意位置都能滑 */
+private val VolHotHeight = 96.dp
+/** 四区按键高度合计：上区 68 + 音量 68 + OK 76 + 主页 68 */
+private val KeyStackBase = 280.dp
+/** 顶部为标题与连接状态条预留的高度，四区线距据此自适应 */
+private val TopReserve = 148.dp
 
 /**
  * 遥控主页（手势版）。
@@ -175,9 +183,8 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
     var okBottomY by remember { mutableFloatStateOf(0f) }
     var homeTopY by remember { mutableFloatStateOf(0f) }
     var homeBottomY by remember { mutableFloatStateOf(0f) }
-    // 上排工具条（音量/关机/截屏）的实测位置
-    var toolTopY by remember { mutableFloatStateOf(0f) }
-    var toolBottomY by remember { mutableFloatStateOf(0f) }
+    // 上排（关机/截屏）的实测位置
+    var lineGapDp by remember { mutableStateOf(LineGap) }   // 四区线距，布局时按屏幕高度自适应
     // 关机键长按：0→1 进度 + 键心（聚拢动效以它为中心）
     var powerHold by remember { mutableFloatStateOf(0f) }
     var powerCenterPage by remember { mutableStateOf(Offset.Zero) }
@@ -314,7 +321,7 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                         val y = down.position.y
                         val mid = (okBottomY + homeTopY) / 2f
                         // 上边界 = 第一条分割线（上区与 OK 区之间），线以上交给上区的键自己处理
-                        val topGuard = okTopY - with(density) { (LineGap - OkKeySize / 2).toPx() }
+                        val topGuard = okTopY - with(density) { (lineGapDp - OkKeySize / 2).toPx() }
 
                         if (y < topGuard) {
                             waitForUpOrCancellation()
@@ -608,7 +615,11 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                 }
             }
 
-            /* ---------- 三段整组：上区工具条 / 中区 OK / 下区主页 ---------- */
+            /* ---------- 四区整组：上区(关机/截屏) / 音量区 / 中区 OK / 下区主页 ---------- */
+            // 线距自适应：屏够高就保持 76dp 等距，放不下（横屏手机、平板）时按比例压缩，最低 20dp
+            val lineGap = ((maxHeight - TopReserve - GroupBottomPad - KeyStackBase) / 6)
+                .coerceIn(20.dp, LineGap)
+            LaunchedEffect(lineGap) { lineGapDp = lineGap }
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -616,30 +627,48 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     .padding(bottom = GroupBottomPad),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                /* ---------- 上区：音量 / 关机 / 截屏 ---------- */
-                RemoteToolBar(
+                /* ---------- 上区：关机 / 截屏 ---------- */
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(ToolKeyGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ToolKey(
+                        label = "关机",
+                        enabled = connected,
+                        color = if (dark) DarkKeyBrick else LightKeyBrick,
+                        onDown = { fire(RemoteOps.KEY_POWER) },
+                        icon = { m, c -> PowerIcon(modifier = m, color = c) },
+                        holdMillis = 1500,
+                        onHoldProgress = { powerHold = it },
+                        onCenter = { powerCenterPage = it },
+                    )
+                    ScreenshotButton(
+                        onClick = onScreenshotClick,
+                        enabled = connected && !isCapturing,
+                        capturing = isCapturing,
+                        color = if (dark) DarkKeyTeal else LightKeyTeal,
+                        onCenter = { shotCenterPage = it },
+                    )
+                }
+
+                Spacer(Modifier.height(lineGap - ToolKeySize / 2 - LineStroke / 2))
+                FadeLine()
+                Spacer(Modifier.height(lineGap - VolKeySize / 2 - LineStroke / 2))
+
+                /* ---------- 音量区：独占一区，左滑减 / 右滑加 / 上滑静音 ---------- */
+                VolumeKey(
                     enabled = connected,
                     dark = dark,
-                    capturing = isCapturing,
-                    onVolumeRepeatStart = { step ->
+                    onRepeatStart = { step ->
                         startRepeat(if (step < 0) RemoteOps.KEY_VOLUME_DOWN else RemoteOps.KEY_VOLUME_UP)
                     },
-                    onVolumeRepeatStop = { stopRepeat() },
-                    onPower = { fire(RemoteOps.KEY_POWER) },
-                    onPowerHoldProgress = { powerHold = it },
-                    onPowerCenter = { powerCenterPage = it },
-                    onShot = onScreenshotClick,
-                    onShotCenter = { shotCenterPage = it },
-                    modifier = Modifier.onGloballyPositioned { c ->
-                        val p = c.positionInWindow()
-                        toolTopY = p.y - boxTopWin
-                        toolBottomY = toolTopY + c.size.height
-                    },
+                    onRepeatStop = { stopRepeat() },
+                    onMute = { fire(RemoteOps.KEY_VOLUME_MUTE) },
                 )
 
-                Spacer(Modifier.height(LineGap - ToolKeySize / 2 - LineStroke / 2))
+                Spacer(Modifier.height(lineGap - VolKeySize / 2 - LineStroke / 2))
                 FadeLine()
-                Spacer(Modifier.height(LineGap - OkKeySize / 2 - LineStroke / 2))
+                Spacer(Modifier.height(lineGap - OkKeySize / 2 - LineStroke / 2))
 
                 val okScale by animateFloatAsState(
                     targetValue = when {
@@ -701,9 +730,9 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                     }
                 }
 
-                Spacer(Modifier.height(LineGap - OkKeySize / 2 - LineStroke / 2))
+                Spacer(Modifier.height(lineGap - OkKeySize / 2 - LineStroke / 2))
                 FadeLine()
-                Spacer(Modifier.height(LineGap - HomeKeySize / 2 - LineStroke / 2))
+                Spacer(Modifier.height(lineGap - HomeKeySize / 2 - LineStroke / 2))
 
                 val homeScale by animateFloatAsState(
                     targetValue = if (homePressed) 0.95f else 1f,
@@ -1001,63 +1030,29 @@ private fun HomeGlyph(modifier: Modifier = Modifier) {
     }
 }
 
-/* ---------------- 上排工具条：音量 / 关机 / 截屏 ---------------- */
+/* ---------------- 音量区：独占一区，左滑减 / 右滑加 / 上滑静音 ---------------- */
 
-@Composable
-private fun RemoteToolBar(
-    enabled: Boolean,
-    dark: Boolean,
-    capturing: Boolean,
-    onVolumeRepeatStart: (Int) -> Unit,
-    onVolumeRepeatStop: () -> Unit,
-    onPower: () -> Unit,
-    onPowerHoldProgress: (Float) -> Unit,
-    onPowerCenter: (Offset) -> Unit,
-    onShot: () -> Unit,
-    onShotCenter: (Offset) -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(ToolKeyGap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        VolumeKey(
-            enabled = enabled,
-            dark = dark,
-            onRepeatStart = onVolumeRepeatStart,
-            onRepeatStop = onVolumeRepeatStop,
-        )
-        ToolKey(
-            label = "关机",
-            enabled = enabled,
-            color = if (dark) DarkKeyBrick else LightKeyBrick,
-            onDown = onPower,
-            icon = { m, c -> PowerIcon(modifier = m, color = c) },
-            holdMillis = 1500,
-            onHoldProgress = onPowerHoldProgress,
-            onCenter = onPowerCenter,
-        )
-        ScreenshotButton(
-            onClick = onShot,
-            enabled = enabled && !capturing,
-            capturing = capturing,
-            color = if (dark) DarkKeyTeal else LightKeyTeal,
-            onCenter = onShotCenter,
-        )
-    }
-}
-
-/** 音量键：按下后键面分裂成左右两个方向位——左「−」减音量、右「＋」加音量，按住连发、跨过中线即换向 */
+/**
+ * 音量键：独占一区、与主页键同尺寸，整行高度都是触控热区。
+ *  - 左滑减、右滑加，越过 12dp 阈值锁定方向并连发，滑回原处即停
+ *  - 上滑越过 22dp 切一次静音
+ * 按下立刻提亮、按住时键面分裂出 ◀ ▶ 两个方向位，被按住那侧点亮并走扫动条。
+ */
 @Composable
 private fun VolumeKey(
     enabled: Boolean,
     dark: Boolean,
     onRepeatStart: (Int) -> Unit,
     onRepeatStop: () -> Unit,
+    onMute: () -> Unit,
 ) {
-    var slideDir by remember { mutableIntStateOf(0) }   // -1 减 / 1 加，用来点亮对应那半
-    var engaged by remember { mutableStateOf(false) }   // 手指是否落在键上
+    val density = LocalDensity.current
+    val dragPx = with(density) { 12.dp.toPx() }
+    val mutePx = with(density) { 22.dp.toPx() }
+
+    var engaged by remember { mutableStateOf(false) }   // 手指是否落在音量区
+    var dir by remember { mutableIntStateOf(0) }        // -1 减 / 1 加 / 0 未定
+    var muted by remember { mutableStateOf(false) }     // 本次手势是否已切过静音
 
     val scale by animateFloatAsState(
         targetValue = if (engaged) 1.06f else 1f,
@@ -1069,16 +1064,22 @@ private fun VolumeKey(
         animationSpec = tween(120),
         label = "volGlow",
     )
-    // 按下时常态图标淡出、左右方向位淡入
+    // 按住（未静音）时常态图标淡出、左右方向位淡入
     val split by animateFloatAsState(
-        targetValue = if (engaged) 1f else 0f,
+        targetValue = if (engaged && !muted) 1f else 0f,
         animationSpec = tween(130),
         label = "volSplit",
     )
+    // 上滑静音后键面切到「静音」提示
+    val muteGlow by animateFloatAsState(
+        targetValue = if (muted) 1f else 0f,
+        animationSpec = tween(130),
+        label = "volMute",
+    )
     // 拖动时底部白条从中心朝拖动方向扫动，表示「正在连续调音量」
     val sweep = remember { Animatable(0f) }
-    LaunchedEffect(slideDir) {
-        if (slideDir == 0) {
+    LaunchedEffect(dir) {
+        if (dir == 0) {
             sweep.snapTo(0f)
             return@LaunchedEffect
         }
@@ -1088,139 +1089,172 @@ private fun VolumeKey(
         }
     }
     // 拖动期间的节奏震动：每 150ms 一记轻震，跟调音节奏对齐，拖久了也不麻手
-    LaunchedEffect(slideDir) {
-        if (slideDir == 0) return@LaunchedEffect
+    LaunchedEffect(dir) {
+        if (dir == 0) return@LaunchedEffect
         while (true) {
             Haptics.step()
             delay(150)
         }
     }
 
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = if (dark) DarkKeyPurple else LightKeyPurple,
-        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
+    // 整行热区：手指落在音量区的任何位置都能滑，不必精确点中方块
+    Box(
         modifier = Modifier
-            .size(ToolKeySize)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = if (enabled) 1f else 0.4f
-            },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            // 按下：整键提亮，像被「抓住」
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.White.copy(alpha = 0.13f * glow)),
-            )
-            // 常态：喇叭 + −／＋，按住时整体淡出
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.alpha(1f - split),
-            ) {
-                SpeakerIcon(modifier = Modifier.size(24.dp), color = Color.White)
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "−",
-                        color = Color.White.copy(alpha = 0.75f),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.width(26.dp))
-                    Text(
-                        text = "+",
-                        color = Color.White.copy(alpha = 0.75f),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-            // 按住：键面分裂成左右两个方向位，跟 OK 区方向锁定同一套语言
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(split)
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VolDirCell(
-                    arrow = "◀",
-                    sign = "−",
-                    active = slideDir < 0,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(
-                    Modifier
-                        .padding(horizontal = 3.dp)
-                        .width(1.dp)
-                        .fillMaxHeight(0.56f)
-                        .background(Color.White.copy(alpha = 0.25f)),
-                )
-                VolDirCell(
-                    arrow = "▶",
-                    sign = "＋",
-                    active = slideDir > 0,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            // 底部扫动条：只在拖动时出现
-            if (slideDir != 0) {
-                val p = sweep.value.coerceIn(0f, 1f)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 7.dp)
-                        .fillMaxWidth(0.56f)
-                        .height(3.dp)
-                        .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
-                    contentAlignment = if (slideDir > 0) Alignment.CenterEnd else Alignment.CenterStart,
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(p.coerceAtLeast(0.06f))
-                            .fillMaxHeight()
-                            .background(Color.White, RoundedCornerShape(2.dp)),
-                    )
-                }
-            }
-            // 手势层：按下即以左右半区定方向并连发，手指跨过中线立即换向
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(enabled) {
-                        if (!enabled) return@pointerInput
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            engaged = true
-                            val halfW = size.width / 2f
-                            var dir = if (down.position.x >= halfW) 1 else -1
-                            slideDir = dir
-                            onRepeatStart(dir)
-                            Haptics.tick()
-                            try {
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!ch.pressed) break
-                                    val d = if (ch.position.x >= halfW) 1 else -1
-                                    if (d != dir) {
-                                        dir = d
-                                        slideDir = d
-                                        onRepeatStart(d)
-                                        Haptics.bump()
-                                    }
-                                }
-                            } finally {
+            .fillMaxWidth()
+            .height(VolHotHeight)
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    engaged = true
+                    val start = down.position
+                    var d = 0
+                    var muteArmed = false
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            val dx = ch.position.x - start.x
+                            val dy = ch.position.y - start.y
+                            // 上滑优先判定静音，一次手势只切一次
+                            if (!muteArmed && dy < -mutePx && abs(dy) > abs(dx) * 1.4f) {
+                                muteArmed = true
+                                muted = true
+                                d = 0
+                                dir = 0
                                 onRepeatStop()
-                                slideDir = 0
-                                engaged = false
+                                onMute()
+                                Haptics.bump()
+                                continue
+                            }
+                            if (muteArmed) continue
+                            if (d == 0) {
+                                if (abs(dx) > dragPx && abs(dx) > abs(dy)) {
+                                    d = if (dx > 0) 1 else -1
+                                    dir = d
+                                    onRepeatStart(d)
+                                    Haptics.bump()
+                                }
+                            } else {
+                                val nd = if (dx > 0) 1 else -1
+                                if (abs(dx) > dragPx * 0.6f && nd != d) {
+                                    d = nd
+                                    dir = nd
+                                    onRepeatStart(nd)
+                                    Haptics.tick()
+                                }
                             }
                         }
-                    },
-            )
+                    } finally {
+                        onRepeatStop()
+                        dir = 0
+                        muted = false
+                        engaged = false
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = if (dark) DarkKeyPurple else LightKeyPurple,
+            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .size(VolKeySize)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = if (enabled) 1f else 0.4f
+                },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                // 按下：整键提亮，像被「抓住」
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.White.copy(alpha = 0.13f * glow)),
+                )
+                // 常态：喇叭 + −／＋，按住时整体淡出
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.alpha((1f - split) * (1f - muteGlow)),
+                ) {
+                    SpeakerIcon(modifier = Modifier.size(24.dp), color = Color.White)
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "−",
+                            color = Color.White.copy(alpha = 0.75f),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.width(26.dp))
+                        Text(
+                            text = "+",
+                            color = Color.White.copy(alpha = 0.75f),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                // 按住：键面分裂成左右两个方向位，跟 OK 区方向锁定同一套语言
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(split)
+                        .padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VolDirCell(
+                        arrow = "◀",
+                        sign = "−",
+                        active = dir < 0,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier
+                            .padding(horizontal = 3.dp)
+                            .width(1.dp)
+                            .fillMaxHeight(0.56f)
+                            .background(Color.White.copy(alpha = 0.25f)),
+                    )
+                    VolDirCell(
+                        arrow = "▶",
+                        sign = "＋",
+                        active = dir > 0,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                // 上滑静音：键面整块切成「静音」提示
+                Text(
+                    text = "静音",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.alpha(muteGlow),
+                )
+                // 底部扫动条：只在拖动调音量时出现
+                if (dir != 0) {
+                    val p = sweep.value.coerceIn(0f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 7.dp)
+                            .fillMaxWidth(0.56f)
+                            .height(3.dp)
+                            .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
+                        contentAlignment = if (dir > 0) Alignment.CenterEnd else Alignment.CenterStart,
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(p.coerceAtLeast(0.06f))
+                                .fillMaxHeight()
+                                .background(Color.White, RoundedCornerShape(2.dp)),
+                        )
+                    }
+                }
+            }
         }
     }
 }

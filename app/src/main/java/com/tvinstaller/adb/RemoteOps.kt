@@ -24,6 +24,7 @@ object RemoteOps {
     const val KEY_MENU = 82
     const val KEY_VOLUME_UP = 24
     const val KEY_VOLUME_DOWN = 25
+    const val KEY_VOLUME_MUTE = 164
     const val KEY_POWER = 26
 
     private const val SHOT_PATH = "/data/local/tmp/tvi_shot.png"
