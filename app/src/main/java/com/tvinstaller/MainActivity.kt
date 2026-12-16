@@ -33,13 +33,12 @@ import com.tvinstaller.ui.components.BottomNavBarHeight
 import com.tvinstaller.ui.components.NavItem
 import com.tvinstaller.ui.install.InstallSheet
 import com.tvinstaller.ui.remote.RemoteScreen
-import com.tvinstaller.ui.screens.AppsScreen
 import com.tvinstaller.ui.settings.SettingsScreen
 import com.tvinstaller.ui.theme.ThemeMode
 import com.tvinstaller.ui.theme.TVInstallerTheme
 import com.tvinstaller.ui.update.UpdateDialog
 
-private enum class ScreenName { HOME, APPS, SETTINGS }
+private enum class ScreenName { HOME, SETTINGS }
 
 private enum class SheetName { NONE, INSTALL }
 
@@ -86,7 +85,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var themeMode by remember { mutableStateOf(ThemeMode.from(AppGraph.prefs.themeMode)) }
             TVInstallerTheme(themeMode) {
-                // 遥控 = 常驻主页；应用/设置是全屏页；安装是底部弹层
+                // 遥控 = 常驻主页；设置是全屏页；安装是底部弹层
                 var screen by rememberSaveable { mutableStateOf(ScreenName.HOME) }
                 var sheet by rememberSaveable { mutableStateOf(SheetName.NONE) }
                 val updateState by AppGraph.update.uiState.collectAsState()
@@ -106,7 +105,6 @@ class MainActivity : ComponentActivity() {
                 ) {
                     when (screen) {
                         ScreenName.HOME -> RemoteScreen(bottomContentPadding = NavBarReservedSpace)
-                        ScreenName.APPS -> AppsScreen(onBack = { screen = ScreenName.HOME })
                         ScreenName.SETTINGS -> SettingsScreen(
                             onBack = { screen = ScreenName.HOME },
                             themeMode = themeMode,
@@ -122,7 +120,6 @@ class MainActivity : ComponentActivity() {
                             onSelect = { item ->
                                 when (item) {
                                     NavItem.INSTALL -> sheet = SheetName.INSTALL
-                                    NavItem.APPS -> screen = ScreenName.APPS
                                     NavItem.SETTINGS -> screen = ScreenName.SETTINGS
                                 }
                             },

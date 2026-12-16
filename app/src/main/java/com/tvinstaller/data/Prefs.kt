@@ -17,7 +17,7 @@ class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("tvinstaller_prefs", Context.MODE_PRIVATE)
 
     init {
-        // 旧版本曾持久化应用列表，现已改为每次进入现拉；清掉历史遗留数据（每个设备只会执行一次）
+        // 旧版本曾持久化电视应用列表缓存，该功能已整体移除；清掉历史遗留的键（每个设备只会执行一次）
         if (sp.contains(LEGACY_CACHED_APPS) || sp.contains(LEGACY_CACHED_APPS_IP)) {
             sp.edit()
                 .remove(LEGACY_CACHED_APPS)

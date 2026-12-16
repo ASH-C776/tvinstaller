@@ -3,9 +3,7 @@ package com.tvinstaller.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -50,33 +48,6 @@ fun InstallNavIcon(tint: Color, modifier: Modifier = Modifier) {
             lineTo(w * 0.70f, h * 0.32f)
         }
         drawPath(head, tint, style = s)
-    }
-}
-
-/** 应用：2×2 方格（应用抽屉） */
-@Composable
-fun AppsNavIcon(tint: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val s = iconStroke(tint)
-        val cw = w * 0.34f
-        val ch = h * 0.34f
-        val radius = CornerRadius(w * 0.07f, w * 0.07f)
-        listOf(
-            0.11f to 0.11f,
-            0.55f to 0.11f,
-            0.11f to 0.55f,
-            0.55f to 0.55f,
-        ).forEach { (fx, fy) ->
-            drawRoundRect(
-                color = tint,
-                topLeft = Offset(w * fx, h * fy),
-                size = Size(cw, ch),
-                cornerRadius = radius,
-                style = s,
-            )
-        }
     }
 }
 

@@ -18,10 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
-/** 底部悬浮导航的三项：一项弹窗（安装）、两项全屏页（应用/设置） */
+/** 底部悬浮导航的两项：一项弹窗（安装）、一项全屏页（设置） */
 enum class NavItem {
     INSTALL,
-    APPS,
     SETTINGS,
 }
 
@@ -32,8 +31,8 @@ val BottomNavBarHeight = 64.dp
 private val NavIconSize = 28.dp
 
 /**
- * 底部悬浮导航条：白色胶囊 + 投影，三枚图标等分、各自横纵居中。
- * 只出现在遥控主页上；应用/设置全屏页会盖住它。
+ * 底部悬浮导航条：白色胶囊 + 投影，两枚图标等分整条、各自横纵居中。
+ * 只出现在遥控主页上；设置全屏页会盖住它。
  */
 @Composable
 fun BottomNavBar(
@@ -82,7 +81,6 @@ private fun NavBarItem(
     ) {
         when (item) {
             NavItem.INSTALL -> InstallNavIcon(tint = tint, modifier = Modifier.size(NavIconSize))
-            NavItem.APPS -> AppsNavIcon(tint = tint, modifier = Modifier.size(NavIconSize))
             NavItem.SETTINGS -> SettingsNavIcon(tint = tint, modifier = Modifier.size(NavIconSize))
         }
     }
