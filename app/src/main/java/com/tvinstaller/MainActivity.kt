@@ -8,10 +8,12 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,6 +65,9 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { detectDarkMode() },
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { detectDarkMode() },
         )
+        // 导航栏本身透明后，部分 ROM 还会再压一层浅色「对比度遮罩」，在页面底色与手势条之间
+        // 留出一条更白的横带。关掉遮罩，页面底色就能一直铺到屏幕最下沿（手势条仍由系统绘制）
+        window.isNavigationBarContrastEnforced = false
         // 前台保活：回到前台立即探活一次（不等心跳周期），之后 5s 一次；掉线自动退避重连。
         // 退到后台即停，避免后台耗电与无意义重连。
         lifecycle.addObserver(object : LifecycleEventObserver {
@@ -93,7 +98,12 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen != ScreenName.HOME) {
                     screen = ScreenName.HOME
                 }
-                Box(modifier = Modifier.fillMaxSize()) {
+                // 根容器铺主题底色：即使某个页面自己的背景没铺满，导航栏/状态栏区域也不会露出窗口白底
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
                     when (screen) {
                         ScreenName.HOME -> RemoteScreen(bottomContentPadding = NavBarReservedSpace)
                         ScreenName.APPS -> AppsScreen(onBack = { screen = ScreenName.HOME })
