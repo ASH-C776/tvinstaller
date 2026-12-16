@@ -1095,17 +1095,11 @@ private fun VolumeKey(
         animationSpec = tween(120),
         label = "volGlow",
     )
-    // 按住（未静音且已滑出方向）时常态图标淡出、左右方向位淡入
+    // 按住（未静音）时常态图标淡出、左右方向位淡入
     val split by animateFloatAsState(
-        targetValue = if (engaged && !muted && dir != 0) 1f else 0f,
+        targetValue = if (engaged && !muted) 1f else 0f,
         animationSpec = tween(130),
         label = "volSplit",
-    )
-    // 按住但还没滑：键面换成「上滑静音」提示，把隐藏的上滑手势显式讲出来
-    val faceHint by animateFloatAsState(
-        targetValue = if (engaged && !muted && dir == 0) 1f else 0f,
-        animationSpec = tween(130),
-        label = "volFaceHint",
     )
     // 上滑静音后键面切到「静音」提示
     val muteGlow by animateFloatAsState(
@@ -1113,21 +1107,18 @@ private fun VolumeKey(
         animationSpec = tween(130),
         label = "volMute",
     )
-    // 底部条是真·音量条语义：0=空（只剩暗色槽）1=满（整条亮）
-    // 右拖由空涨到满、左拖由满缩到空，长度跟着手指位移连续变化，不循环、不重置
-    var level by remember { mutableStateOf(0f) }
-    val fullPx = with(density) { 200.dp.toPx() }   // 拖满一整条所需的滑动距离（越大越慢）
-    val barLevel by animateFloatAsState(
-        targetValue = level,
-        animationSpec = tween(durationMillis = 110, easing = LinearEasing),
-        label = "volLevel",
-    )
-    // 静音指引：常驻极淡的 ⌃，按下但还没滑时浮出「上滑静音」
-    val hintAlpha by animateFloatAsState(
-        targetValue = if (engaged) 0f else 0.8f,
-        animationSpec = tween(140),
-        label = "volMuteHint",
-    )
+    // 拖动时底部白条从中心朝拖动方向扫动，表示「正在连续调音量」
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(dir) {
+        if (dir == 0) {
+            sweep.snapTo(0f)
+            return@LaunchedEffect
+        }
+        while (true) {
+            sweep.snapTo(0f)
+            sweep.animateTo(1f, animationSpec = tween(680, easing = LinearEasing))
+        }
+    }
     // 拖动期间的节奏震动：每 150ms 一记轻震，跟调音节奏对齐，拖久了也不麻手
     LaunchedEffect(dir) {
         if (dir == 0) return@LaunchedEffect
@@ -1150,8 +1141,6 @@ private fun VolumeKey(
                     val start = down.position
                     var d = 0
                     var muteArmed = false
-                    var anchorX = 0f      // 方向锁定时的基准点，条长从这点量起
-                    var atEnd = true      // 起始就贴在端点，避免一按下就震
                     try {
                         while (true) {
                             val ev = awaitPointerEvent()
@@ -1174,9 +1163,6 @@ private fun VolumeKey(
                             if (d == 0) {
                                 if (abs(dx) > dragPx && abs(dx) > abs(dy)) {
                                     d = if (dx > 0) 1 else -1
-                                    anchorX = dx
-                                    atEnd = true
-                                    level = if (d > 0) 0f else 1f
                                     dir = d
                                     onRepeatStart(d)
                                     Haptics.bump()
@@ -1185,20 +1171,10 @@ private fun VolumeKey(
                                 val nd = if (dx > 0) 1 else -1
                                 if (abs(dx) > dragPx * 0.6f && nd != d) {
                                     d = nd
-                                    // 换向时保持当前条长，接着这条线往新方向量，避免条长瞬间跳满
-                                    anchorX = dx - (if (d > 0) level else level - 1f) * fullPx
-                                    atEnd = false
                                     dir = nd
                                     onRepeatStart(nd)
                                     Haptics.tick()
                                 }
-                                // 条长 = 从基准点起算的位移；右拖由空到满、左拖由满到空
-                                val t = (dx - anchorX) / fullPx
-                                val raw = if (d > 0) t else 1f + t
-                                level = raw.coerceIn(0f, 1f)
-                                val hit = level >= 0.999f || level <= 0.001f
-                                if (hit && !atEnd) Haptics.tick()   // 拖到头给一记端点反馈
-                                atEnd = hit
                             }
                         }
                     } finally {
@@ -1206,7 +1182,6 @@ private fun VolumeKey(
                         dir = 0
                         muted = false
                         engaged = false
-                        level = 0f
                     }
                 }
             },
@@ -1234,7 +1209,7 @@ private fun VolumeKey(
                 // 常态：喇叭 + −／＋，按住时整体淡出
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.alpha((1f - split) * (1f - muteGlow) * (1f - faceHint)),
+                    modifier = Modifier.alpha((1f - split) * (1f - muteGlow)),
                 ) {
                     SpeakerIcon(modifier = Modifier.size(24.dp), color = Color.White)
                     Spacer(Modifier.height(4.dp))
@@ -1282,25 +1257,6 @@ private fun VolumeKey(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                // 按下未滑：键面直接讲出隐藏手势「上滑静音」
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.alpha(faceHint),
-                ) {
-                    Text(
-                        text = "⌃",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.width(3.dp))
-                    Text(
-                        text = "上滑静音",
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
                 // 上滑静音：键面整块切成「静音」提示
                 Text(
                     text = "静音",
@@ -1309,39 +1265,28 @@ private fun VolumeKey(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.alpha(muteGlow),
                 )
-                // 底部音量条：暗色槽是「空」，白色亮条是「满」，长度=当前音量位置
+                // 底部扫动条：只在拖动调音量时出现
                 if (dir != 0) {
-                    val p = barLevel.coerceIn(0f, 1f)
+                    val p = sweep.value.coerceIn(0f, 1f)
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 7.dp)
-                            .fillMaxWidth(0.64f)
+                            .fillMaxWidth(0.56f)
                             .height(3.dp)
-                            .background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(2.dp)),
-                        contentAlignment = Alignment.CenterStart,
+                            .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
+                        contentAlignment = if (dir > 0) Alignment.CenterEnd else Alignment.CenterStart,
                     ) {
-                        if (p > 0.004f) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(p)
-                                    .fillMaxHeight()
-                                    .background(Color.White, RoundedCornerShape(2.dp)),
-                            )
-                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth(p.coerceAtLeast(0.06f))
+                                .fillMaxHeight()
+                                .background(Color.White, RoundedCornerShape(2.dp)),
+                        )
                     }
                 }
             }
         }
-        // 静音指引（未按下）：键上方一个极淡的 ⌃，暗示这个键还能往上推
-        Text(
-            text = "⌃",
-            color = (if (dark) Color.White else Color(0xFF8E84AC))
-                .copy(alpha = 0.5f * hintAlpha),
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
     }
 }
 
