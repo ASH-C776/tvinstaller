@@ -137,6 +137,12 @@ private val KeyStackBase = 308.dp
 private val VolHotPad = (VolHotHeight - VolKeySize) / 2
 /** 顶部为标题与连接状态条预留的高度，四区线距据此自适应 */
 private val TopReserve = 148.dp
+/**
+ * 单击确认窗口：手指按下后必须在这段时间内抬起才算「一次点击」。
+ * 超过就当作「按住了在犹豫」，抬手不再触发 OK/主页，只给一记轻震提示作废。
+ * 取 400ms：正常人点击是 60–150ms，刻意按也就 200–300ms；400ms 之后基本是在犹豫或准备滑动。
+ */
+private const val TapHoldMs = 400L
 
 /**
  * 遥控主页（手势版）。
@@ -336,6 +342,7 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                             /* ---------------- OK 区 ---------------- */
                             okPressed = true
                             message = null
+                            var abandoned = false
                             val start = down.position
                             var locked = 0
                             var sawDir = false
@@ -345,6 +352,13 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                                 if (locked == 0 && !sawDir) {
                                     dirMode = true
                                     Haptics.unlock()
+                                }
+                            }
+                            // 按住超过确认窗口还没抬手：判定为犹豫，单点确认作废（350ms 时已震过一次，这里不再震）
+                            val abandonJob = scope.launch {
+                                delay(TapHoldMs)
+                                if (!sawDir && locked == 0) {
+                                    abandoned = true
                                 }
                             }
 
@@ -389,6 +403,7 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                                 }
                             } finally {
                                 unlockJob.cancel()
+                                abandonJob.cancel()
                                 stopRepeat()
                                 val wasDir = sawDir || locked != 0
                                 okPressed = false
@@ -408,7 +423,7 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                                         animationSpec = spring(stiffness = Spring.StiffnessMedium),
                                     ) { v, _ -> dragYs = v }
                                 }
-                                if (!wasDir) {
+                                if (!wasDir && !abandoned) {
                                     Haptics.tick()
                                     fire(RemoteOps.KEY_DPAD_CENTER)
                                 }
@@ -420,6 +435,15 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                             val start = down.position
                             var preview = 0
                             var fired = false
+                            var abandoned = false
+                            // 同上：按住超过确认窗口还没滑也没抬手，判定为犹豫，主页单击作废
+                            val abandonJob = scope.launch {
+                                delay(TapHoldMs)
+                                if (!fired) {
+                                    abandoned = true
+                                    Haptics.unlock()
+                                }
+                            }
                             try {
                                 while (true) {
                                     val ev = awaitPointerEvent()
@@ -445,9 +469,10 @@ fun RemoteScreen(bottomContentPadding: Dp = 0.dp) {
                                     }
                                 }
                             } finally {
+                                abandonJob.cancel()
                                 homePressed = false
                                 homeArm = 0
-                                if (!fired) {
+                                if (!fired && !abandoned) {
                                     Haptics.tick()
                                     fire(RemoteOps.KEY_HOME)
                                 }
