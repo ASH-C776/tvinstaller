@@ -1,6 +1,6 @@
 # 更新日志
 
-## [未发布]
+## [0.2.1] - 2026-12-16
 
 ### 修复
 - **底部白带割裂**：手势条（小黑条）所在的那条区域原来露出一道比页面更白的横带。两处一起治——①根容器铺主题底色（`MaterialTheme.colorScheme.background`），任何页面背景没铺满也不会露窗口白底；②关掉导航栏的「对比度遮罩」（`window.isNavigationBarContrastEnforced = false`），这是那道白带的直接来源。页面底色现在一直铺到屏幕最下沿，手势条直接浮在底色上；`themes.xml` 的 `windowBackground` 与 Compose 背景色也已对齐（浅色 `#F6F4F0`／深色 `#20242B`）
