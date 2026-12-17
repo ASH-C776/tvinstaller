@@ -27,6 +27,9 @@ object ImePack {
     const val COMPONENT = "com.maomao.ime.tv/.MaomaoImeService"
     const val ASSET = "maomao-ime.apk"
 
+    /** 装了但没启用/不是默认时，用户点一下要给出的提示（电视 ROM 限制 shell 改默认时才用得上） */
+    const val MANUAL_TIP = "请到电视设置选喵喵输入法"
+
     /** 查电视上有没有装、是不是默认。连接异常时返回 null（当作没查成功） */
     suspend fun probe(dadb: Dadb): ImePresence? {
         val listed = runCatching { dadb.shell("pm list packages $PKG").output }.getOrNull()
@@ -38,9 +41,32 @@ object ImePack {
     }
 
     /**
-     * 安装内置输入法并设为默认。返回 null 表示成功，否则是给用户看的错误文案。
+     * 只把默认输入法切成喵喵（已安装时用），不重装、不推包。
+     * 成功返回 true。
      */
-    suspend fun install(context: Context, dadb: Dadb, onStage: (String) -> Unit): String? {
+    suspend fun setDefault(dadb: Dadb): Boolean {
+        repeat(3) { attempt ->
+            runCatching { dadb.shell("ime enable $COMPONENT") }
+            val r = runCatching { dadb.shell("ime set $COMPONENT") }.getOrNull()
+            val text = (r?.allOutput ?: "").lowercase()
+            val accepted = r != null && r.exitCode == 0 &&
+                !text.contains("unknown input method") &&
+                !text.contains("cannot be selected") &&
+                !text.contains("error")
+            // 以系统里真正生效的值为准，别只看命令回声
+            val current = runCatching { dadb.shell("settings get secure default_input_method").output }
+                .getOrNull().orEmpty().trim()
+            if (current.startsWith(PKG)) return true
+            if (!accepted && attempt == 2) return false
+            delay(600)
+        }
+        return false
+    }
+
+    /**
+     * 安装内置输入法并设为默认。
+     */
+    suspend fun install(context: Context, dadb: Dadb, onStage: (String) -> Unit): ImeInstallResult {
         val apk = File(context.cacheDir, "maomao-ime.apk")
         onStage("正在准备安装包…")
         val copied = runCatching {
@@ -49,35 +75,31 @@ object ImePack {
             }
         }.isSuccess
         if (!copied || apk.length() < 1024) {
-            return "内置安装包读取失败，请重新安装 TV 助手"
+            return ImeInstallResult.Failed("内置安装包读取失败，请重新安装 TV 助手")
         }
 
         onStage("正在安装喵喵输入法…")
         when (val outcome = Installer.install(dadb, apk, PKG, onStage)) {
             is InstallOutcome.Success -> Unit
             is InstallOutcome.SignatureConflict -> {
-                return "电视上已有不同签名的喵喵输入法，请先在电视上卸载它"
+                return ImeInstallResult.Failed("电视上已有不同签名的喵喵输入法，请先在电视上卸载它")
             }
-            is InstallOutcome.Failure -> return outcome.message
+            is InstallOutcome.Failure -> return ImeInstallResult.Failed(outcome.message)
         }
 
         onStage("正在启用并设为默认输入法…")
-        // 刚装完系统的输入法列表刷新有延迟，ime set 会报 Unknown input method，重试几次
-        repeat(3) {
-            runCatching { dadb.shell("ime enable $COMPONENT") }
-            val r = runCatching { dadb.shell("ime set $COMPONENT") }.getOrNull()
-            val text = (r?.allOutput ?: "").lowercase()
-            if (r != null && r.exitCode == 0 &&
-                !text.contains("unknown input method") &&
-                !text.contains("cannot be selected") &&
-                !text.contains("error")
-            ) {
-                runCatching { apk.delete() }
-                return null
-            }
-            delay(700)
-        }
+        val resolved = setDefault(dadb)
         runCatching { apk.delete() }
-        return "装好了，但没能自动设为默认：到电视「设置 → 输入法」里选一次喵喵输入法"
+        return if (resolved) ImeInstallResult.Ok else ImeInstallResult.InstalledNotDefault
     }
+}
+
+/** 装内置输入法的结果：装上了但没切成默认要单独区分，提示文案不一样 */
+sealed interface ImeInstallResult {
+    data object Ok : ImeInstallResult
+
+    /** 装好了，但电视不让 shell 改默认，需要用户自己去设置里选 */
+    data object InstalledNotDefault : ImeInstallResult
+
+    data class Failed(val message: String) : ImeInstallResult
 }
