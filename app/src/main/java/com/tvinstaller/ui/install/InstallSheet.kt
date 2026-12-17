@@ -303,13 +303,14 @@ fun InstallSheet(onDismiss: () -> Unit) {
             Spacer(Modifier.height(4.dp))
 
             // 内置喵喵输入法：不用选文件，一键装到电视并设为默认
+            val imeInstalled = imePresence is ImePresence.Installed
             val imeTone = when {
                 imeBusy -> "正在安装…"
                 imeProbing -> "正在检查电视…"
                 imePresence is ImePresence.Installed && (imePresence as ImePresence.Installed).isDefault ->
-                    "默认输入法：喵喵输入法 · 点一下可更新"
-                imePresence is ImePresence.Installed -> "已安装 · 点一下设为默认输入法"
-                imePresence is ImePresence.Missing -> "电视上还没装 · 点一下自动安装并设为默认"
+                    "已装好且是默认输入法 · 点一下可更新"
+                imePresence is ImePresence.Installed -> "已装好，还不是默认输入法 · 点一下切换"
+                imePresence is ImePresence.Missing -> "电视上还没装 · 点一下自动装好并设为默认"
                 else -> "未连接电视"
             }
             Card(
@@ -336,15 +337,22 @@ fun InstallSheet(onDismiss: () -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "安装喵喵输入法到电视",
+                            text = if (imeInstalled) "喵喵输入法（电视端）" else "安装喵喵输入法到电视",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        // 先说清它是干什么的：手机打电视的字全靠它
+                        Text(
+                            text = "手机跨屏输入依赖这个输入法",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = imeStage.ifBlank { imeTone },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         )
                     }
                 }
