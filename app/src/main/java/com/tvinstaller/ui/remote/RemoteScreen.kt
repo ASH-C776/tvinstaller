@@ -1880,7 +1880,7 @@ private fun RemoteHelpSheet(onDismiss: () -> Unit) {
                 .padding(bottom = 28.dp),
         ) {
             Text(
-                text = "遥控怎么用",
+                text = "怎么用",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -1891,6 +1891,8 @@ private fun RemoteHelpSheet(onDismiss: () -> Unit) {
             HelpItem("方向区（OK 四周）", "在 OK 周围按住或滑动即发对应方向键，按住不动会连续走，松手停。")
             HelpItem("OK 键", "0.4 秒内抬手 = 确认；按住超过 0.4 秒算犹豫，抬手不发。")
             HelpItem("主页键", "点一下回主页（同样 0.4 秒内抬手才生效）；向左滑 = 返回，向右滑 = 菜单。")
+            HelpItem("文字输入", "点顶部那条输入条，电视需先装好喵喵输入法（没装时会提示一键安装），再输一次电视上显示的 6 位配对码。之后手机打什么电视就出什么，两边内容和光标同步。")
+            HelpItem("输入条右侧 ↵", "当前这格内容上屏，并试着切到电视的下一个输入框。")
         }
     }
 }
