@@ -4,12 +4,16 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 一条电视连接配置 */
+/** 一条电视连接配置；name 是用户起的备注名，空着就显示 IP */
 data class IpEntry(
     val ip: String,
     val port: Int = 5555,
     val isDefault: Boolean = false,
-)
+    val name: String = "",
+) {
+    /** 列表、状态条上用的显示名 */
+    val label: String get() = name.ifBlank { ip }
+}
 
 /** SharedPreferences 持久化：IP 列表（含默认标记）与主题设置 */
 class Prefs(context: Context) {
@@ -43,6 +47,7 @@ class Prefs(context: Context) {
                     ip = o.getString("ip"),
                     port = o.optInt("port", 5555),
                     isDefault = o.optBoolean("default", false),
+                    name = o.optString("name", ""),
                 )
             }
         } catch (_: Exception) {
@@ -53,15 +58,39 @@ class Prefs(context: Context) {
     fun getDefaultIp(): IpEntry? =
         getIps().firstOrNull { it.isDefault } ?: getIps().firstOrNull()
 
-    /** 新增 IP；首个自动成为默认。返回是否成功。 */
-    fun addIp(ip: String, port: Int = 5555): Boolean {
+    /** 新增一台电视；首个自动成为默认。返回是否成功（IP 非法或重复返回 false）。 */
+    fun addIp(ip: String, port: Int = 5555, name: String = ""): Boolean {
         val clean = ip.trim()
         if (!isValidIp(clean)) return false
         val list = getIps().toMutableList()
         if (list.any { it.ip == clean && it.port == port }) return false
-        list.add(IpEntry(clean, port, isDefault = list.isEmpty()))
+        list.add(IpEntry(clean, port, isDefault = list.isEmpty(), name = name.trim()))
         save(list)
         return true
+    }
+
+    /**
+     * 编辑一条电视配置（备注名 / IP / 端口都能改）。
+     * 返回 false 表示改后的 IP+端口和另一条撞了。
+     */
+    fun updateIp(oldIp: String, oldPort: Int, newIp: String, newPort: Int, newName: String): Boolean {
+        val clean = newIp.trim()
+        if (!isValidIp(clean)) return false
+        val list = getIps().toMutableList()
+        if (list.any { it.ip == clean && it.port == newPort && !(it.ip == oldIp && it.port == oldPort) }) {
+            return false
+        }
+        val idx = list.indexOfFirst { it.ip == oldIp && it.port == oldPort }
+        if (idx < 0) return false
+        list[idx] = list[idx].copy(ip = clean, port = newPort, name = newName.trim())
+        save(list)
+        return true
+    }
+
+    /** 按 IP 找备注名，找不到回落到 IP 本身 */
+    fun labelOf(ip: String?): String? {
+        if (ip == null) return null
+        return getIps().firstOrNull { it.ip == ip }?.label ?: ip
     }
 
     fun removeIp(ip: String, port: Int) {
@@ -153,7 +182,13 @@ class Prefs(context: Context) {
     private fun save(list: List<IpEntry>) {
         val arr = JSONArray()
         list.forEach { e ->
-            arr.put(JSONObject().put("ip", e.ip).put("port", e.port).put("default", e.isDefault))
+            arr.put(
+                JSONObject()
+                    .put("ip", e.ip)
+                    .put("port", e.port)
+                    .put("default", e.isDefault)
+                    .put("name", e.name),
+            )
         }
         sp.edit().putString(KEY_IPS, arr.toString()).apply()
     }

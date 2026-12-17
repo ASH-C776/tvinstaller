@@ -184,6 +184,10 @@ fun RemoteScreen(
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     // 使用说明弹层
     var showHelp by rememberSaveable { mutableStateOf(false) }
+    // 顶部「选择电视」浮层
+    var showPicker by remember { mutableStateOf(false) }
+    var devices by remember { mutableStateOf(AppGraph.prefs.getIps()) }
+    val currentLabel = devices.firstOrNull { it.ip == adbIp }?.label
     // 电视输入：本地草稿、配对弹层、配对错误
     val imeLink by AppGraph.ime.state.collectAsState()
     var imeText by rememberSaveable { mutableStateOf("") }
@@ -650,6 +654,12 @@ fun RemoteScreen(
                     ip = adbIp,
                     retryCount = retryCount,
                     onRetry = { AppGraph.adb.retryNow() },
+                    label = currentLabel,
+                    onPick = {
+                        // 每次点开都重新读一遍，设置页刚改过名字也能立刻看到
+                        devices = AppGraph.prefs.getIps()
+                        showPicker = true
+                    },
                     modifier = Modifier.onGloballyPositioned {
                         statusBottomWin = it.positionInWindow().y + it.size.height
                     },
@@ -1056,7 +1066,120 @@ fun RemoteScreen(
     if (showHelp) {
         RemoteHelpSheet(onDismiss = { showHelp = false })
     }
-    // 电视输入配对弹层：只需要 6 位码，地址沿用当前电视
+    // 顶部「选择电视」：点条目就切过去并记为默认
+    if (showPicker) Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.30f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { showPicker = false },
+                ),
+        )
+        if (devices.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 104.dp)
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+                    .padding(20.dp),
+            ) {
+                Text(
+                    text = "还没有电视",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "先到设置里点右上角 ＋ 添加一台",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 104.dp)
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+                    .padding(vertical = 10.dp),
+            ) {
+                Text(
+                    text = "选择电视",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                devices.forEach { entry ->
+                    val isCurrent = entry.ip == adbIp
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                color = if (isCurrent) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                                } else {
+                                    Color.Transparent
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            .clickable {
+                                showPicker = false
+                                AppGraph.prefs.setDefaultIp(entry.ip, entry.port)
+                                devices = AppGraph.prefs.getIps()
+                                scope.launch { AppGraph.adb.connect(entry.ip, entry.port) }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entry.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "${entry.ip} : ${entry.port}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        if (isCurrent) {
+                            Text(
+                                text = if (connected) "已连接" else "当前",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "点一下就切到这台电视，并记为默认",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 4.dp),
+                )
+            }
+        }
+    }    // 电视输入配对弹层：只需要 6 位码，地址沿用当前电视
     if (showPair) {
         ImePairSheet(
             ip = imeIp ?: "当前电视",

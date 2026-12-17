@@ -1,8 +1,12 @@
 package com.tvinstaller.ui.settings
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,9 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,18 +40,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tvinstaller.AppGraph
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.data.IpEntry
 import com.tvinstaller.data.Prefs
+import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.components.ConnectionStatusBar
 import com.tvinstaller.ui.theme.DarkStatusGreen
 import com.tvinstaller.ui.theme.LightStatusGreen
@@ -59,9 +63,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 设置页：IP 列表管理（默认/连接/删除）+ 手动录入（IPv4 校验）+ 主题三档分段按钮 + 关于/检查更新。
- * 内容超高时整页可滚动（IP 条数较多或小屏设备）。
+ * 设置页：
+ * - 上半部分只剩「电视列表」——每行只有备注名与 IP:端口；右上角 ＋ 添加，长按某行弹出「编辑 / 删除」；
+ * - 不再有默认单选圈、连接按钮、行内删除图标，切设备统一在主页顶部那条做；
+ * - 下半部分是主题三档分段按钮 + 关于/检查更新。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -72,205 +79,430 @@ fun SettingsScreen(
     val adbState by AppGraph.adb.state.collectAsState()
     val adbIp by AppGraph.adb.currentIp.collectAsState()
     val retryCount by AppGraph.adb.retryCount.collectAsState()
+    val dark = LocalIsDarkTheme.current
+    val tagBg = if (dark) DarkStatusGreen else LightStatusGreen
 
     var ips by remember { mutableStateOf(AppGraph.prefs.getIps()) }
-    var ipInput by rememberSaveable { mutableStateOf("") }
-    var portInput by rememberSaveable { mutableStateOf("5555") }
-    var addError by rememberSaveable { mutableStateOf<String?>(null) }
+    // 长按选中的那条：非空时浮出「编辑 / 删除」菜单
+    var menuFor by remember { mutableStateOf<IpEntry?>(null) }
+    // 表单：null = 关闭；editing 为 null 表示新增，否则是编辑哪一条
+    var showForm by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<IpEntry?>(null) }
 
     fun refresh() {
         ips = AppGraph.prefs.getIps()
-        addError = null
-    }
-
-    fun connect(entry: IpEntry) {
-        scope.launch { AppGraph.adb.connect(entry.ip, entry.port) }
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp),
-        ) {
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp),
+            ) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                    Text(
+                        text = "设置",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
                 }
-                Text(
-                    text = "设置",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
+                Spacer(Modifier.height(6.dp))
+                ConnectionStatusBar(
+                    state = adbState,
+                    ip = adbIp,
+                    retryCount = retryCount,
+                    onRetry = { AppGraph.adb.retryNow() },
+                    label = ips.firstOrNull { it.ip == adbIp }?.label,
                 )
-            }
-            Spacer(Modifier.height(6.dp))
-            ConnectionStatusBar(
-                state = adbState,
-                ip = adbIp,
-                retryCount = retryCount,
-                onRetry = { AppGraph.adb.retryNow() },
-            )
-            Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(20.dp))
 
-            Text(
-                text = "电视连接",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(Modifier.height(8.dp))
-            if (ips.isEmpty()) {
-                Text(
-                    text = "还没有电视 IP，请在下方添加",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                // 默认 IP 固定排最上方，其余保持添加顺序（稳定排序）
-                ips.sortedByDescending { it.isDefault }.forEach { entry ->
-                    IpRow(
-                        entry = entry,
-                        adbState = adbState,
-                        adbIp = adbIp,
-                        onConnect = { connect(entry) },
-                        onSetDefault = {
-                            AppGraph.prefs.setDefaultIp(entry.ip, entry.port)
-                            // 切换默认即切换连接目标：立即连接新电视，主页据此清空旧列表缓存并重新加载
-                            scope.launch { AppGraph.adb.connect(entry.ip, entry.port) }
-                            refresh()
-                        },
-                        onDelete = {
-                            AppGraph.prefs.removeIp(entry.ip, entry.port)
-                            refresh()
-                        },
+                /* ---------- 电视列表：标题 + 右上角 ＋ ---------- */
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "电视列表",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape)
+                            .clickable {
+                                editing = null
+                                showForm = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "添加电视",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+
+                if (ips.isEmpty()) {
+                    Text(
+                        text = "还没有电视，点右上角 ＋ 添加",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
+                } else {
+                    ips.forEach { entry ->
+                        DeviceRow(
+                            entry = entry,
+                            inUse = entry.isDefault,
+                            tagColor = tagBg,
+                            onLongPress = { menuFor = entry },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+                Text(
+                    text = "长按一行可以编辑或删除",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                )
+
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    text = "主题",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(8.dp))
+                // 三档横向分段按钮：选中态 = 主色填充 + 反白文字
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    ThemeMode.entries.forEachIndexed { index, mode ->
+                        if (index > 0) Spacer(Modifier.width(8.dp))
+                        val selected = themeMode == mode
+                        val shape = RoundedCornerShape(10.dp)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .background(
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    shape = shape,
+                                )
+                                .then(
+                                    if (selected) {
+                                        Modifier
+                                    } else {
+                                        Modifier.border(
+                                            width = 1.dp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
+                                            shape = shape,
+                                        )
+                                    },
+                                )
+                                .clickable { onThemeChange(mode) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = when (mode) {
+                                    ThemeMode.LIGHT -> "浅色"
+                                    ThemeMode.DARK -> "深色"
+                                    ThemeMode.SYSTEM -> "跟随系统"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+                Text(
+                    text = "关于",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(8.dp))
+                UpdateCheckRow()
+                Spacer(Modifier.height(10.dp))
+                AuthorRepoRow()
+                Spacer(Modifier.height(16.dp))
+            }
+
+            /* ---------- 长按菜单：屏幕中上偏右 ---------- */
+            val target = menuFor
+            if (target != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { menuFor = null },
+                        ),
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 300.dp, end = 18.dp)
+                        .width(170.dp)
+                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
+                        .padding(bottom = 4.dp),
+                ) {
+                    MenuItem("编辑") {
+                        menuFor = null
+                        editing = target
+                        showForm = true
+                    }
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)),
+                    )
+                    MenuItem("删除", danger = true) {
+                        menuFor = null
+                        AppGraph.prefs.removeIp(target.ip, target.port)
+                        refresh()
+                    }
                 }
             }
 
+            /* ---------- 添加 / 编辑表单：同一个表单 ---------- */
+            if (showForm) {
+                DeviceForm(
+                    entry = editing,
+                    onDismiss = { showForm = false },
+                    onSave = { name, ip, port, error ->
+                        val old = editing
+                        val ok = if (old == null) {
+                            AppGraph.prefs.addIp(ip, port, name)
+                        } else {
+                            AppGraph.prefs.updateIp(old.ip, old.port, ip, port, name)
+                        }
+                        if (ok) {
+                            // 改的是当前这台电视：地址变了就重连过去，状态条上的名字也跟着刷新
+                            if (old != null && old.isDefault && (old.ip != ip.trim() || old.port != port)) {
+                                AppGraph.prefs.setDefaultIp(ip.trim(), port)
+                                scope.launch { AppGraph.adb.connect(ip.trim(), port) }
+                            }
+                            refresh()
+                            showForm = false
+                        } else {
+                            error("这个 IP 和端口已经有一台了")
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(text: String, danger: Boolean = false, onClick: () -> Unit) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge,
+        fontSize = 15.sp,
+        color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 13.dp),
+    )
+}
+
+/**
+ * 列表里的一行：只有备注名 + IP:端口（当前那台多一枚「使用中」小标签）。
+ * 单击不做任何事，长按弹「编辑 / 删除」。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DeviceRow(
+    entry: IpEntry,
+    inUse: Boolean,
+    tagColor: Color,
+    onLongPress: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(14.dp),
+            )
+            .combinedClickable(onClick = {}, onLongClick = onLongPress)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = entry.label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = "${entry.ip} : ${entry.port}",
+                style = MaterialTheme.typography.bodySmall,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        if (inUse) {
+            Box(
+                modifier = Modifier
+                    .background(tagColor.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = "使用中",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = tagColor,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 添加 / 编辑电视的表单（同一个界面）：
+ * entry 为 null = 新增（IP、端口给默认值）；非空 = 编辑（备注名、IP、端口全部预填）。
+ */
+@Composable
+private fun DeviceForm(
+    entry: IpEntry?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, ip: String, port: Int, onError: (String) -> Unit) -> Unit,
+) {
+    var name by remember { mutableStateOf(entry?.name ?: "") }
+    var ip by remember { mutableStateOf(entry?.ip ?: "") }
+    var port by remember { mutableStateOf((entry?.port ?: 5555).toString()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AppSheet(onDismiss = onDismiss) {
+        Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+            Text(
+                text = if (entry == null) "添加电视" else "编辑电视",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(16.dp))
+            OutlinedTextField(
+                value = name,
+                onValueChange = {
+                    name = it.take(12)
+                    error = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("备注名") },
+                placeholder = { Text("比如 客厅电视") },
+                singleLine = true,
+            )
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    value = ipInput,
+                    value = ip,
                     onValueChange = {
-                        ipInput = it
-                        addError = null
+                        ip = it
+                        error = null
                     },
                     modifier = Modifier.weight(1f),
                     label = { Text("IP 地址") },
                     placeholder = { Text("192.168.1.100") },
                     singleLine = true,
                 )
-                Spacer(Modifier.width(8.dp))
                 OutlinedTextField(
-                    value = portInput,
-                    onValueChange = { portInput = it.filter { c -> c.isDigit() }.take(5) },
-                    modifier = Modifier.width(104.dp),
+                    value = port,
+                    onValueChange = {
+                        port = it.filter { c -> c.isDigit() }.take(5)
+                        error = null
+                    },
+                    modifier = Modifier.width(100.dp),
                     label = { Text("端口") },
                     singleLine = true,
                 )
             }
-            if (addError != null) {
-                Spacer(Modifier.height(4.dp))
+            if (error != null) {
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = addError ?: "",
+                    text = error ?: "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = {
-                    val port = portInput.toIntOrNull() ?: 5555
-                    when {
-                        !Prefs.isValidIp(ipInput) -> addError = "IP 地址格式不正确（IPv4）"
-                        port !in 1..65535 -> addError = "端口范围应为 1-65535"
-                        !AppGraph.prefs.addIp(ipInput, port) -> addError = "该 IP 已存在"
-                        else -> {
-                            refresh()
-                            ipInput = ""
-                            portInput = "5555"
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("添加 IP") }
-
-            Spacer(Modifier.height(22.dp))
-            Text(
-                text = "主题",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(Modifier.height(8.dp))
-            // 三档横向分段按钮：选中态 = 主色填充 + 反白文字
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ThemeMode.entries.forEachIndexed { index, mode ->
-                    if (index > 0) Spacer(Modifier.width(8.dp))
-                    val selected = themeMode == mode
-                    val shape = RoundedCornerShape(10.dp)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .background(
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                },
-                                shape = shape,
-                            )
-                            .then(
-                                if (selected) {
-                                    Modifier
-                                } else {
-                                    Modifier.border(
-                                        width = 1.dp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
-                                        shape = shape,
-                                    )
-                                },
-                            )
-                            .clickable { onThemeChange(mode) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = when (mode) {
-                                ThemeMode.LIGHT -> "浅色"
-                                ThemeMode.DARK -> "深色"
-                                ThemeMode.SYSTEM -> "跟随系统"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                        )
-                    }
+            Spacer(Modifier.height(18.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("取消", color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                        .clickable {
+                            val p = port.toIntOrNull() ?: 0
+                            when {
+                                !Prefs.isValidIp(ip) -> error = "IP 地址格式不正确"
+                                p !in 1..65535 -> error = "端口应在 1-65535 之间"
+                                else -> onSave(name, ip, p) { msg -> error = msg }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "保存",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
-
-            Spacer(Modifier.height(22.dp))
-            Text(
-                text = "关于",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(Modifier.height(8.dp))
-            UpdateCheckRow()
-            Spacer(Modifier.height(10.dp))
-            AuthorRepoRow()
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(20.dp))
         }
     }
 }
@@ -382,160 +614,6 @@ private fun AuthorRepoRow() {
             style = MaterialTheme.typography.bodySmall,
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/**
- * 单条 IP 行：
- * 左 = 默认单选圈（点击设为默认）；中 = IP 主行 + 「端口·默认」副行；右 = 连接状态胶囊 + 删除。
- * IP 单独占主行并强制单行，避免 IP+端口拼接后换行溢出。
- */
-@Composable
-private fun IpRow(
-    entry: IpEntry,
-    adbState: AdbState,
-    adbIp: String?,
-    onConnect: () -> Unit,
-    onSetDefault: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(12.dp),
-            )
-            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 默认圈：点击设为默认；默认项圈内出现实心点
-        Box(
-            modifier = Modifier
-                .size(26.dp)
-                .border(
-                    width = 1.5.dp,
-                    color = if (entry.isDefault) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.outline
-                    },
-                    shape = CircleShape,
-                )
-                .clickable(onClick = onSetDefault),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (entry.isDefault) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape),
-                )
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        // 信息列：IP 主行（强制单行） + 端口/默认 副行
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.ip,
-                style = MaterialTheme.typography.bodyLarge,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Text(
-                text = buildString {
-                    append("端口 ")
-                    append(entry.port)
-                    if (entry.isDefault) append(" · 默认设备")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-        Spacer(Modifier.width(6.dp))
-        // 连接：文字胶囊（未连接=连接 / 连接中 / 已连接），替代原先语义不清的三角形播放键
-        ConnectPill(entry = entry, adbState = adbState, adbIp = adbIp, onConnect = onConnect)
-        Spacer(Modifier.width(4.dp))
-        // 删除：紧凑图标按钮
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clickable(onClick = onDelete),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Delete,
-                contentDescription = "删除",
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(19.dp),
-            )
-        }
-    }
-}
-
-/** 连接状态胶囊：固定 64dp 宽，随连接状态变化文案与配色，避免 IP 文本左右跳动 */
-@Composable
-private fun ConnectPill(
-    entry: IpEntry,
-    adbState: AdbState,
-    adbIp: String?,
-    onConnect: () -> Unit,
-) {
-    val dark = LocalIsDarkTheme.current
-    val green = if (dark) DarkStatusGreen else LightStatusGreen
-    val primary = MaterialTheme.colorScheme.primary
-
-    val isCurrent = adbIp == entry.ip
-    val connected = isCurrent && adbState == AdbState.Connected
-    val connecting = isCurrent &&
-        (adbState == AdbState.Connecting || adbState == AdbState.AwaitingAuth)
-
-    val label: String
-    val bg: Color
-    val fg: Color
-    val clickable: Boolean
-    when {
-        connected -> {
-            label = "已连接"
-            bg = green.copy(alpha = 0.16f)
-            fg = green
-            clickable = false
-        }
-        connecting -> {
-            label = "连接中"
-            bg = primary.copy(alpha = 0.10f)
-            fg = primary
-            clickable = false
-        }
-        else -> {
-            label = "连接"
-            bg = primary.copy(alpha = 0.12f)
-            fg = primary
-            clickable = true
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .width(64.dp)
-            .height(30.dp)
-            .background(color = bg, shape = RoundedCornerShape(15.dp))
-            .clickable(enabled = clickable, onClick = onConnect),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
         )
     }
 }

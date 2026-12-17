@@ -45,7 +45,8 @@ import com.tvinstaller.ui.theme.LocalIsDarkTheme
  * 反馈规则（及时性）：
  * - 连接中/等待授权：左侧圆点做呼吸动画，明确「正在动」而不是卡住；
  * - 断线自动重连：文案带「第 n 次」，让用户看到确实在重试；
- * - 未连接/失败：整条可点，一键立即重连（清空退避）。
+ * - 传了 onPick：整条可点，点开「选择电视」列表（主页切设备就靠它）；
+ * - 没传 onPick 且未连接：整条可点，一键立即重连（清空退避）。
  */
 @Composable
 fun ConnectionStatusBar(
@@ -54,6 +55,10 @@ fun ConnectionStatusBar(
     modifier: Modifier = Modifier,
     retryCount: Int = 0,
     onRetry: (() -> Unit)? = null,
+    /** 当前电视的备注名；空则显示 IP */
+    label: String? = null,
+    /** 点整条切设备；为 null 时退回「整条点一下重连」 */
+    onPick: (() -> Unit)? = null,
 ) {
     val dark = LocalIsDarkTheme.current
     val green = if (dark) DarkStatusGreen else LightStatusGreen
@@ -61,7 +66,7 @@ fun ConnectionStatusBar(
     val red = if (dark) DarkStatusRed else LightStatusRed
     val gray = if (dark) DarkStatusGray else LightStatusGray
 
-    val target = ip ?: "电视"
+    val target = label?.takeIf { it.isNotBlank() } ?: ip ?: "电视"
     val retrying = retryCount > 0
 
     val bg: Color
@@ -120,12 +125,18 @@ fun ConnectionStatusBar(
     }
 
     val canRetry = onRetry != null && state != AdbState.Connected
+    // 整条点击的语义：能切设备就切设备，不能切才退回重试
+    val rowClick: (() -> Unit)? = when {
+        onPick != null -> onPick
+        canRetry -> ({ onRetry?.invoke() })
+        else -> null
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(color = bg, shape = RoundedCornerShape(8.dp))
-            .then(if (canRetry) Modifier.clickable { onRetry?.invoke() } else Modifier)
+            .then(if (rowClick != null) Modifier.clickable { rowClick.invoke() } else Modifier)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -144,7 +155,17 @@ fun ConnectionStatusBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (trailing != null && canRetry) {
+        if (onPick != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "切换",
+                color = MaterialTheme.colorScheme.onPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+        if (trailing != null && (canRetry || onPick != null)) {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = trailing,
@@ -152,6 +173,12 @@ fun ConnectionStatusBar(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
+                // 「重试」这段自己可点：整条已经被切设备占用了，重连不能没有入口
+                modifier = if (canRetry) {
+                    Modifier.clickable { onRetry?.invoke() }
+                } else {
+                    Modifier
+                },
             )
         }
     }
