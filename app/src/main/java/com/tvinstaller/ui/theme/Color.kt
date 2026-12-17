@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.Color
 val LightBackground = Color(0xFFF6F4F0)
 val LightSurface = Color(0xFFFFFFFF)
 val LightSurfacePanel = Color(0xFFFDFCFA)
-val LightPrimary = Color(0xFF7B96B8)
+val LightPrimary = Color(0xFF5A7699)   // 原 #7B96B8 配白字只有 3.0:1，压深到 4.6:1
 val LightOnPrimary = Color(0xFFFFFFFF)
 val LightPrimaryContainer = Color(0xFFEDF1F6)
 val LightSecondary = Color(0xFFC08A6E)
@@ -14,7 +14,7 @@ val LightOnSecondary = Color(0xFFFFFFFF)
 val LightTertiary = Color(0xFF9C8FBE)
 val LightOnTertiary = Color(0xFFFFFFFF)
 val LightTextPrimary = Color(0xFF3F3A36)
-val LightTextSecondary = Color(0xFF8A8378)
+val LightTextSecondary = Color(0xFF6E6859)   // 原 #8A8378 在 #F6F4F0 上只有 3.4:1
 val LightSurfaceVariant = Color(0xFFEDE8E0)
 val LightOnSurfaceVariant = Color(0xFF6B6559)
 val LightError = Color(0xFFC47B76)
@@ -55,3 +55,9 @@ val DarkStatusRed = Color(0xFFB87B7B)
 val DarkStatusGray = Color(0xFF7A7F87)
 val DarkChipBg = Color(0xFF363B44)
 val DarkChipText = Color(0xFFC3C8CF)
+
+// ============ 状态色上的文字 ============
+// 状态条底色是莫兰迪浅绿/橙/红/灰，白字对比度只有 2.3–3.2:1。
+// 这些底色本身就是浅色调，压深字才是正确用法（白字只在深色按键上继续用）。
+val StatusInk = Color(0xFF23272C)
+

@@ -62,7 +62,8 @@ fun AppSheet(
     val density = LocalDensity.current
     // 1f = 完全收起（屏幕外），0f = 完全展开
     val progress = remember { Animatable(1f) }
-    val dragY = remember { Animatable(0f) }
+    // 拖动位移用普通状态累积：原来在 onDrag 里 scope.launch{snapTo()} 是每帧起一个协程抢同一 Animatable
+    var dragOffset by remember { mutableFloatStateOf(0f) }
     var sheetHeightPx by remember { mutableFloatStateOf(1f) }
     var closing by remember { mutableStateOf(false) }
     val closeThreshold = with(density) { 96.dp.toPx() }
@@ -103,7 +104,7 @@ fun AppSheet(
                 .fillMaxWidth()
                 .imePadding()
                 .onSizeChanged { sheetHeightPx = it.height.toFloat() }
-                .graphicsLayer { translationY = progress.value * sheetHeightPx + dragY.value },
+                .graphicsLayer { translationY = progress.value * sheetHeightPx + dragOffset },
             shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
             color = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground,
@@ -117,19 +118,23 @@ fun AppSheet(
                         .pointerInput(Unit) {
                             detectVerticalDragGestures(
                                 onDragEnd = {
-                                    if (dragY.value > closeThreshold) {
+                                    if (dragOffset > closeThreshold) {
                                         dismiss()
                                     } else {
+                                        // 抬手后再用协程弹回去，拖动过程中完全不碰协程
                                         scope.launch {
-                                            dragY.animateTo(0f, spring(stiffness = 900f))
+                                            val start = dragOffset
+                                            androidx.compose.animation.core.animate(
+                                                initialValue = start,
+                                                targetValue = 0f,
+                                                animationSpec = spring(stiffness = 900f),
+                                            ) { v, _ -> dragOffset = v }
                                         }
                                     }
                                 },
                             ) { change, dragAmount ->
                                 change.consume()
-                                scope.launch {
-                                    dragY.snapTo((dragY.value + dragAmount).coerceAtLeast(0f))
-                                }
+                                dragOffset = (dragOffset + dragAmount).coerceAtLeast(0f)
                             }
                         },
                     contentAlignment = Alignment.Center,

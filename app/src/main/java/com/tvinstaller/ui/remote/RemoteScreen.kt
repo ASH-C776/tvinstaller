@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
@@ -52,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -182,6 +184,19 @@ fun RemoteScreen(
     LaunchedEffect(Unit) { Haptics.init(context) }
 
     var message by rememberSaveable { mutableStateOf<String?>(null) }
+    // 这条提示是不是错误：错误用红字，普通提示用中性字（原来两种都一个灰调，看不出严重性）
+    var messageIsError by remember { mutableStateOf(false) }
+    // 提示层的自动消失任务：连续点几次时只保留最后一条的倒计时
+    var messageJob by remember { mutableStateOf<Job?>(null) }
+    fun toast(text: String, isError: Boolean = false) {
+        message = text
+        messageIsError = isError
+        messageJob?.cancel()
+        messageJob = scope.launch {
+            delay(3000)
+            message = null
+        }
+    }
     // 使用说明弹层
     var showHelp by rememberSaveable { mutableStateOf(false) }
     // 顶部「选择电视」浮层
@@ -209,7 +224,14 @@ fun RemoteScreen(
         }
         AppGraph.ime.onNotice = { tip ->
             // 电视没写进去（没开输入框 / 输入框拒收）：给个提示，别让人以为已经上屏
-            message = tip
+            toast(tip)
+        }
+    }
+    // 离开遥控页时把回调摘掉：原来这两个 lambda 一直挂着，回传还会往已销毁的页面写 state
+    DisposableEffect(Unit) {
+        onDispose {
+            AppGraph.ime.onEcho = null
+            AppGraph.ime.onNotice = null
         }
     }
     LaunchedEffect(showHelp, showPair) { onOverlayChange(showHelp || showPair) }
@@ -226,7 +248,7 @@ fun RemoteScreen(
                 pairError = null
             }
             is ImeLinkState.Failed -> {
-                if (showPair) pairError = s.reason else message = s.reason
+                if (showPair) pairError = s.reason else toast(s.reason, isError = true)
             }
             else -> {}
         }
@@ -236,7 +258,7 @@ fun RemoteScreen(
     fun openImeInput() {
         val ip = imeIp
         if (ip == null) {
-            message = "先在设置里添加电视 IP"
+            toast("先在设置里添加电视 IP", isError = true)
             Haptics.fail()
             return
         }
@@ -281,7 +303,7 @@ fun RemoteScreen(
                 is ImeInstallResult.Ok -> {
                     imeMissing = false
                     Haptics.tick()
-                    message = "喵喵输入法已装好"
+                    toast("喵喵输入法已装好")
                     // 输入法刚起来，等它把 47231 端口开出来再连
                     delay(800)
                     AppGraph.ime.connect(ip)
@@ -356,7 +378,7 @@ fun RemoteScreen(
     fun fire(code: Int) {
         scope.launch {
             if (!connectedNow) {
-                message = "未连接电视，点顶部状态条可立即重试"
+                toast("未连接电视，点顶部状态条可立即重试", isError = true)
                 Haptics.fail()
                 return@launch
             }
@@ -364,7 +386,7 @@ fun RemoteScreen(
             if (ok) {
                 message = null
             } else {
-                message = "按键发送失败，连接可能已断开"
+                toast("按键发送失败，连接可能已断开", isError = true)
                 Haptics.fail()
             }
         }
@@ -377,13 +399,13 @@ fun RemoteScreen(
             while (isActive) {
                 val t0 = SystemClock.elapsedRealtime()
                 if (!connectedNow) {
-                    message = "连接已断开，连发中止"
+                    toast("连接已断开，连发中止", isError = true)
                     Haptics.fail()
                     break
                 }
                 val ok = AppGraph.adb.withConnection { RemoteOps.keyEvent(it, code) } == true
                 if (!ok) {
-                    message = "按键发送失败，连发中止"
+                    toast("按键发送失败，连发中止", isError = true)
                     Haptics.fail()
                     break
                 }
@@ -397,7 +419,7 @@ fun RemoteScreen(
 
     fun takeShot() {
         if (!connected) {
-            message = "未连接电视，点顶部状态条可立即重试"
+            toast("未连接电视，点顶部状态条可立即重试", isError = true)
             Haptics.fail()
             return
         }
@@ -411,16 +433,18 @@ fun RemoteScreen(
             }
             isCapturing = false
             if (bytes == null) {
-                message = "截屏失败或超时，请检查连接后重试"
+                toast("截屏失败或超时，请检查连接后重试", isError = true)
                 Haptics.fail()
                 return@launch
             }
             val name = "电视截图_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
             val saved = MediaSaver.savePng(context, bytes, name)
-            message = if (saved) "已保存到 相册/电视截屏" else "截屏已生成但保存失败（无权限？）"
+            toast(if (saved) "已保存到 相册/电视截屏" else "截屏已生成但保存失败（无权限？）", isError = !saved)
             // 成功后在截屏键上方弹一张缩略图，2 秒后自动收起
+            // 缩略图最大也就 160dp，没必要按 1080×1920 全尺寸解码（原图解码 8MB 起）
             runCatching {
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.let {
                     shotPreview = it.asImageBitmap()
                     shotPreviewJob?.cancel()
                     shotPreviewJob = scope.launch {
@@ -436,7 +460,7 @@ fun RemoteScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) takeShot() else message = "需要存储权限才能保存截图"
+        if (granted) takeShot() else toast("需要存储权限才能保存截图", isError = true)
     }
 
     val onScreenshotClick: () -> Unit = {
@@ -698,7 +722,6 @@ fun RemoteScreen(
                             AppGraph.ime.sendText(it)
                         },
                         onTapWhenOffline = { openImeInput() },
-                        onNextField = { AppGraph.ime.nextField() },
                         onSend = {
                             // 回车 = 把这一格落定，再请求电视走到下一格。
                             // 不清空手机输入框：切框成功时电视会把新框内容 echo 回来，
@@ -1044,6 +1067,7 @@ fun RemoteScreen(
             }
 
             /* ---------- 底部提示 ---------- */
+            val tipIsError = if (!connected) true else messageIsError
             val tip = when {
                 !connected -> "未连接电视，遥控不可用"
                 message != null -> message
@@ -1053,7 +1077,12 @@ fun RemoteScreen(
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // 错误用红字，普通提示沿用中性色，两者终于能分开看
+                    color = if (tipIsError) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1067,6 +1096,8 @@ fun RemoteScreen(
         RemoteHelpSheet(onDismiss = { showHelp = false })
     }
     // 顶部「选择电视」：点条目就切过去并记为默认
+    // 返回键先收浮层，不然会直接退出遥控页（和配对层的行为保持一致）
+    BackHandler(enabled = showPicker) { showPicker = false }
     if (showPicker) Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -1151,7 +1182,7 @@ fun RemoteScreen(
                             Text(
                                 text = "${entry.ip} : ${entry.port}",
                                 style = MaterialTheme.typography.bodySmall,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 softWrap = false,
@@ -1170,7 +1201,7 @@ fun RemoteScreen(
                 Text(
                     text = "点一下就切到这台电视，并记为默认",
                     style = MaterialTheme.typography.bodySmall,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
@@ -1663,7 +1694,7 @@ private fun VolDirCell(
         Text(
             text = arrow,
             color = Color.White.copy(alpha = if (active) 1f else 0.55f),
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(2.dp))

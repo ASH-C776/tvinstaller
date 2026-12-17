@@ -55,8 +55,11 @@ class Prefs(context: Context) {
         }
     }
 
-    fun getDefaultIp(): IpEntry? =
-        getIps().firstOrNull { it.isDefault } ?: getIps().firstOrNull()
+    fun getDefaultIp(): IpEntry? {
+        // 只解析一次列表（原来 getIps() 被调了两遍）
+        val list = getIps()
+        return list.firstOrNull { it.isDefault } ?: list.firstOrNull()
+    }
 
     /** 新增一台电视；首个自动成为默认。返回是否成功（IP 非法或重复返回 false）。 */
     fun addIp(ip: String, port: Int = 5555, name: String = ""): Boolean {
@@ -139,7 +142,8 @@ class Prefs(context: Context) {
         sp.edit().putString(KEY_IME_TOKENS, o.toString()).apply()
     }
 
-    /** 最近安装记录（最多 2 条，新记录在前） */    fun getRecentInstalls(): List<RecentInstall> {
+    /** 最近安装记录（最多 2 条，新记录在前） */
+    fun getRecentInstalls(): List<RecentInstall> {
         val raw = sp.getString(KEY_RECENT, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)

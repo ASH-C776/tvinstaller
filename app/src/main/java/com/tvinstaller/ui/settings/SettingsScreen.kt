@@ -37,13 +37,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,10 +57,8 @@ import com.tvinstaller.AppGraph
 import com.tvinstaller.data.IpEntry
 import com.tvinstaller.data.Prefs
 import com.tvinstaller.ui.components.AppSheet
-import com.tvinstaller.ui.theme.DarkStatusGreen
-import com.tvinstaller.ui.theme.LightStatusGreen
-import com.tvinstaller.ui.theme.LocalIsDarkTheme
 import com.tvinstaller.ui.theme.ThemeMode
+import com.tvinstaller.ui.theme.statusPalette
 import com.tvinstaller.update.ManualCheck
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,12 +77,15 @@ fun SettingsScreen(
     onThemeChange: (ThemeMode) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val dark = LocalIsDarkTheme.current
-    val tagBg = if (dark) DarkStatusGreen else LightStatusGreen
+    val palette = statusPalette()
+    val tagBg = palette.green
+    val tagInk = palette.ink
 
     var ips by remember { mutableStateOf(AppGraph.prefs.getIps()) }
     // 长按选中的那条：非空时浮出「编辑 / 删除」菜单
     var menuFor by remember { mutableStateOf<IpEntry?>(null) }
+    // 菜单纵向位置（px，窗口坐标 → 相对根 Box）：按被长按那一行的顶边来，不再写死 300dp
+    var menuTopPx by remember { mutableFloatStateOf(0f) }
     // 表单：null = 关闭；editing 为 null 表示新增，否则是编辑哪一条
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<IpEntry?>(null) }
@@ -88,8 +94,19 @@ fun SettingsScreen(
         ips = AppGraph.prefs.getIps()
     }
 
+    // 根 Box 在窗口里的位置和高度：长按菜单按行定位要用它做基准
+    var rootTopWin by remember { mutableFloatStateOf(0f) }
+    var rootHeightPx by remember { mutableFloatStateOf(0f) }
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { c ->
+                    rootTopWin = c.positionInWindow().y
+                    rootHeightPx = c.size.height.toFloat()
+                },
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -157,7 +174,11 @@ fun SettingsScreen(
                             entry = entry,
                             inUse = entry.isDefault,
                             tagColor = tagBg,
-                            onLongPress = { menuFor = entry },
+                            tagInk = tagInk,
+                            onLongPress = { topPx ->
+                                menuTopPx = topPx
+                                menuFor = entry
+                            },
                         )
                         Spacer(Modifier.height(8.dp))
                     }
@@ -165,8 +186,7 @@ fun SettingsScreen(
                 Text(
                     text = "长按一行可以编辑或删除",
                     style = MaterialTheme.typography.bodySmall,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 Spacer(Modifier.height(24.dp))
@@ -255,10 +275,16 @@ fun SettingsScreen(
                             onClick = { menuFor = null },
                         ),
                 )
+                // 菜单贴着被长按的那一行（右对齐、纵向与行顶对齐），底部留 120dp 余量防出屏
+                val density = LocalDensity.current
+                val menuTopDp = with(density) {
+                    val maxTop = (rootHeightPx - 120.dp.toPx()).coerceAtLeast(0f)
+                    ((menuTopPx - rootTopWin).coerceIn(0f, maxTop)).toDp()
+                }
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 300.dp, end = 18.dp)
+                        .padding(top = menuTopDp, end = 18.dp)
                         .width(170.dp)
                         .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
                         .padding(bottom = 4.dp),
@@ -337,8 +363,10 @@ private fun DeviceRow(
     entry: IpEntry,
     inUse: Boolean,
     tagColor: Color,
-    onLongPress: () -> Unit,
+    tagInk: Color,
+    onLongPress: (topPx: Float) -> Unit,
 ) {
+    var rowTopWin by remember { mutableFloatStateOf(0f) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -346,7 +374,11 @@ private fun DeviceRow(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(14.dp),
             )
-            .combinedClickable(onClick = {}, onLongClick = onLongPress)
+            .onGloballyPositioned { c ->
+                // 记下这一行的顶边（窗口坐标），长按菜单就落在这一行的高度上
+                rowTopWin = c.positionInWindow().y
+            }
+            .combinedClickable(onClick = {}, onLongClick = { onLongPress(rowTopWin) })
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -354,7 +386,6 @@ private fun DeviceRow(
             Text(
                 text = entry.label,
                 style = MaterialTheme.typography.bodyLarge,
-                fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
@@ -364,7 +395,6 @@ private fun DeviceRow(
             Text(
                 text = "${entry.ip} : ${entry.port}",
                 style = MaterialTheme.typography.bodySmall,
-                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false,
@@ -373,14 +403,15 @@ private fun DeviceRow(
         if (inUse) {
             Box(
                 modifier = Modifier
-                    .background(tagColor.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                    .background(tagColor.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = "使用中",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = tagColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    // 原来直接用浅绿 tagColor 当字色，在浅底上只有 2.3:1，压成深字
+                    color = tagInk,
                     maxLines = 1,
                 )
             }
@@ -528,7 +559,7 @@ private fun UpdateCheckRow() {
                 Text(
                     text = "当前版本 v$currentVersion",
                     style = MaterialTheme.typography.bodySmall,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -600,7 +631,7 @@ private fun AuthorRepoRow() {
         Text(
             text = "仓库地址：https://gitee.com/kijeye/tvinstaller",
             style = MaterialTheme.typography.bodySmall,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

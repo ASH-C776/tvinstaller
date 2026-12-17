@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,8 +71,21 @@ class TvInputClient(private val prefs: Prefs) {
     /**
      * 发送队列：UI 线程只入队，实际写盘走 IO 协程。
      * 直接在主线程写 socket 会抛 NetworkOnMainThreadException，而且顺序由队列保证。
+     * 容量 8：真掉线时不让队列无限囤消息（原来 UNLIMITED，会一直涨到重连后一次性灌过去）。
      */
-    private val outbox = Channel<JSONObject>(Channel.UNLIMITED)
+    private val outbox = Channel<JSONObject>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** 打字 debounce 的任务：50ms 内的连续输入只发最后一版 */
+    private var textJob: Job? = null
+
+    /** debounce 里还没发出去的那版文字 */
+    private var pendingText: String? = null
+
+    /** ping 心跳：电视端在不回 echo 时也能确认链路还活着 */
+    private var heartbeatJob: Job? = null
+
+    /** 断线后自动重连的次数，连上就清零，最多 3 次 */
+    private var reconnectAttempts = 0
 
     /** 当前连着的电视 IP，用于重连 */
     var currentIp: String? = null
@@ -109,6 +124,12 @@ class TvInputClient(private val prefs: Prefs) {
     fun connect(ip: String, code: String? = null) {
         if (_state.value is ImeLinkState.Connected && currentIp == ip && code == null) return
         currentIp = ip
+        reconnectAttempts = 0
+        startSession(ip, code)
+    }
+
+    /** 真正起一条会话；重置重连计数只发生在用户可见的 connect() 里 */
+    private fun startSession(ip: String, code: String?) {
         job?.cancel()
         closeSocket()
         job = scope.launch { runSession(ip, code) }
@@ -123,6 +144,8 @@ class TvInputClient(private val prefs: Prefs) {
     fun disconnect() {
         job?.cancel()
         job = null
+        heartbeatJob?.cancel()
+        textJob?.cancel()
         closeSocket()
         _state.value = ImeLinkState.Idle
     }
@@ -154,6 +177,16 @@ class TvInputClient(private val prefs: Prefs) {
                     val token = o.optString("token")
                     if (token.isNotEmpty()) prefs.setImeToken(ip, token)
                     _state.value = ImeLinkState.Connected(ip)
+                    reconnectAttempts = 0
+                    // 心跳：15 秒一个 ping，写失败就主动关 socket，让读循环立刻结束
+                    heartbeatJob?.cancel()
+                    heartbeatJob = scope.launch {
+                        while (isActive) {
+                            delay(HEARTBEAT_MS)
+                            val bw2 = writer ?: break
+                            if (!write(bw2, JSONObject().put("t", "ping"))) break
+                        }
+                    }
                 }
                 else -> {
                     // 码不对，或本地令牌已失效：清掉残牌，等用户重新输码
@@ -195,39 +228,65 @@ class TvInputClient(private val prefs: Prefs) {
                 _state.value = ImeLinkState.Failed("电视输入已断开")
             }
         } finally {
+            heartbeatJob?.cancel()
             closeSocket()
+            // 从 Connected 掉下来的（不是配对失败/主动断开）：静默重连 3 次
+            val dropped = _state.value is ImeLinkState.Failed
+            val ipNow = currentIp
+            if (dropped && ipNow != null && reconnectAttempts < MAX_RECONNECT) {
+                reconnectAttempts++
+                scope.launch {
+                    delay(2000)
+                    // 这期间用户可能已经手动切了电视或断开
+                    if (currentIp == ipNow && _state.value is ImeLinkState.Failed) {
+                        startSession(ipNow, null)
+                    }
+                }
+            }
         }
     }
 
     /** 让电视切到下一个输入框（电视端替用户按一下遥控器「下」），切完后新框内容会自动回传 */
     fun nextField() {
         ensureLink()
-        if (writer == null) {
-            android.util.Log.w("TvInput", "nextField skipped: writer null")
-            return
-        }
+        if (writer == null) return
+        // 先落定还在 debounce 里的文字，否则「下」会跑在文字前面
+        flushPendingText()
         outbox.trySend(JSONObject().put("t", "next"))
     }
 
-    /** 边打边发：电视上会实时显示这段草稿（覆盖式，不追加） */
+    /**
+     * 边打边发：电视上会实时显示这段草稿（覆盖式，不追加）。
+     * 每敲一个键发一包在局域网里是纯浪费，50ms 内只发最后一版。
+     */
     fun sendText(text: String) {
         ensureLink()
-        if (writer == null) {
-            android.util.Log.w("TvInput", "sendText skipped: writer null")
-            return
+        if (writer == null) return
+        pendingText = text
+        textJob?.cancel()
+        textJob = scope.launch {
+            delay(TEXT_DEBOUNCE_MS)
+            val s = pendingText
+            pendingText = null
+            if (s != null) outbox.trySend(JSONObject().put("t", "text").put("s", s))
         }
-        android.util.Log.i("TvInput", "sendText len=${text.length}")
-        outbox.trySend(JSONObject().put("t", "text").put("s", text))
+    }
+
+    /** 把还在 debounce 里的草稿立刻发出去（切框前调用，别让「下」跑在文字前面） */
+    private fun flushPendingText() {
+        val s = pendingText ?: return
+        pendingText = null
+        textJob?.cancel()
+        outbox.trySend(JSONObject().put("t", "text").put("s", s))
     }
 
     /** 落定：电视把这段文字真正写进输入框 */
     fun commit(text: String) {
         ensureLink()
-        if (writer == null) {
-            android.util.Log.w("TvInput", "commit skipped: writer null")
-            return
-        }
-        android.util.Log.i("TvInput", "commit len=${text.length}")
+        if (writer == null) return
+        // 先取消排队中的 text，不然 commit 之后还会被一包旧草稿盖掉
+        textJob?.cancel()
+        pendingText = null
         outbox.trySend(JSONObject().put("t", "commit").put("s", text))
     }
 
@@ -240,15 +299,17 @@ class TvInputClient(private val prefs: Prefs) {
         connect(ip, null)
     }
 
-    private fun write(bw: BufferedWriter, o: JSONObject) {
+    /** 写一包；失败就顺手把 socket 关掉，让读循环立刻结束（原来只是吞掉异常） */
+    private fun write(bw: BufferedWriter, o: JSONObject): Boolean {
         synchronized(writeLock) {
-            try {
+            return try {
                 bw.write(o.toString())
                 bw.write("\n")
                 bw.flush()
+                true
             } catch (e: Throwable) {
-                android.util.Log.w("TvInput", "write fail: $e")
-                // 掉线由读循环负责改成 Failed
+                closeSocket()
+                false
             }
         }
     }
@@ -270,5 +331,11 @@ class TvInputClient(private val prefs: Prefs) {
         const val PORT = 47231
         private const val CONNECT_TIMEOUT_MS = 1800
         private const val HELLO_TIMEOUT_MS = 2500L
+        /** 打字 debounce：连续输入只发最后一版 */
+        private const val TEXT_DEBOUNCE_MS = 50L
+        /** 心跳间隔 */
+        private const val HEARTBEAT_MS = 15_000L
+        /** 掉线自动重连上限，避免电视关机时无限重试 */
+        private const val MAX_RECONNECT = 3
     }
 }

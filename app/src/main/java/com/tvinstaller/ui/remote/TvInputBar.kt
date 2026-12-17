@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,15 +44,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tvinstaller.ime.ImeLinkState
-import com.tvinstaller.ui.theme.DarkStatusGray
-import com.tvinstaller.ui.theme.DarkStatusGreen
-import com.tvinstaller.ui.theme.DarkStatusOrange
-import com.tvinstaller.ui.theme.DarkStatusRed
-import com.tvinstaller.ui.theme.LightStatusGray
-import com.tvinstaller.ui.theme.LightStatusGreen
-import com.tvinstaller.ui.theme.LightStatusOrange
-import com.tvinstaller.ui.theme.LightStatusRed
 import com.tvinstaller.ui.theme.LocalIsDarkTheme
+import com.tvinstaller.ui.theme.statusPalette
 
 /** 输入条高度：贴着状态条下面的一条，不抢遥控按键的位置 */
 val TvInputBarHeight = 46.dp
@@ -70,15 +63,15 @@ fun TvInputBar(
     text: String,
     onTextChange: (String) -> Unit,
     onTapWhenOffline: () -> Unit,
-    onNextField: () -> Unit,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
-    val green = if (dark) DarkStatusGreen else LightStatusGreen
-    val orange = if (dark) DarkStatusOrange else LightStatusOrange
-    val red = if (dark) DarkStatusRed else LightStatusRed
-    val gray = if (dark) DarkStatusGray else LightStatusGray
+    val palette = statusPalette()
+    val green = palette.green
+    val orange = palette.orange
+    val red = palette.red
+    val gray = palette.gray
 
     val connected = link is ImeLinkState.Connected
     val dotColor: Color = when (link) {
@@ -117,7 +110,7 @@ fun TvInputBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(TvInputBarHeight),
+            .heightIn(min = TvInputBarHeight),
         shape = RoundedCornerShape(12.dp),
         color = if (dark) Color(0xFF2E333C) else Color(0xFFFFFFFF),
         tonalElevation = 0.dp,
@@ -125,6 +118,7 @@ fun TvInputBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = TvInputBarHeight)
                 .padding(start = 14.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

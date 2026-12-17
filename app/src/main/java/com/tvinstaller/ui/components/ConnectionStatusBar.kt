@@ -27,17 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.tvinstaller.adb.AdbState
-import com.tvinstaller.ui.theme.DarkStatusGray
-import com.tvinstaller.ui.theme.DarkStatusGreen
-import com.tvinstaller.ui.theme.DarkStatusOrange
-import com.tvinstaller.ui.theme.DarkStatusRed
-import com.tvinstaller.ui.theme.LightStatusGray
-import com.tvinstaller.ui.theme.LightStatusGreen
-import com.tvinstaller.ui.theme.LightStatusOrange
-import com.tvinstaller.ui.theme.LightStatusRed
-import com.tvinstaller.ui.theme.LocalIsDarkTheme
+import com.tvinstaller.ui.theme.statusPalette
 
 /**
  * 顶部连接状态条：绿=已连接 / 橙=连接中·等待授权·自动重连 / 红=连接失败 / 灰=未连接。
@@ -60,11 +51,12 @@ fun ConnectionStatusBar(
     /** 点整条切设备；为 null 时退回「整条点一下重连」 */
     onPick: (() -> Unit)? = null,
 ) {
-    val dark = LocalIsDarkTheme.current
-    val green = if (dark) DarkStatusGreen else LightStatusGreen
-    val orange = if (dark) DarkStatusOrange else LightStatusOrange
-    val red = if (dark) DarkStatusRed else LightStatusRed
-    val gray = if (dark) DarkStatusGray else LightStatusGray
+    val palette = statusPalette()
+    val green = palette.green
+    val orange = palette.orange
+    val red = palette.red
+    val gray = palette.gray
+    val ink = palette.ink
 
     val target = label?.takeIf { it.isNotBlank() } ?: ip ?: "电视"
     val retrying = retryCount > 0
@@ -144,13 +136,14 @@ fun ConnectionStatusBar(
             modifier = Modifier
                 .size(8.dp)
                 .alpha(dotAlpha)
-                .background(MaterialTheme.colorScheme.onPrimary, CircleShape),
+                .background(ink.copy(alpha = 0.75f), CircleShape),
         )
         Spacer(Modifier.width(8.dp))
         Text(
             text = text,
-            color = MaterialTheme.colorScheme.onPrimary,
+            color = ink,
             style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -158,24 +151,28 @@ fun ConnectionStatusBar(
         if (onPick != null) {
             Spacer(Modifier.width(6.dp))
             Text(
-                text = "切换",
-                color = MaterialTheme.colorScheme.onPrimary,
-                fontSize = 12.sp,
+                text = "切换 ⌄",
+                color = ink.copy(alpha = 0.72f),
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
         }
         if (trailing != null && (canRetry || onPick != null)) {
             Spacer(Modifier.width(8.dp))
+            // 「重试」单独包一个浅底胶囊：整条已经被切设备占用了，重连得有独立的点击区，
+            // 也让用户一眼看出这块是按钮而不是文字
             Text(
                 text = trailing,
-                color = MaterialTheme.colorScheme.onPrimary,
-                fontSize = 12.sp,
+                color = ink,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                // 「重试」这段自己可点：整条已经被切设备占用了，重连不能没有入口
                 modifier = if (canRetry) {
-                    Modifier.clickable { onRetry?.invoke() }
+                    Modifier
+                        .background(ink.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+                        .clickable { onRetry?.invoke() }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 } else {
                     Modifier
                 },
