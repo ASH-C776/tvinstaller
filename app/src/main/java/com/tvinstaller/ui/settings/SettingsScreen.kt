@@ -49,11 +49,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tvinstaller.AppGraph
-import com.tvinstaller.adb.AdbState
 import com.tvinstaller.data.IpEntry
 import com.tvinstaller.data.Prefs
 import com.tvinstaller.ui.components.AppSheet
-import com.tvinstaller.ui.components.ConnectionStatusBar
 import com.tvinstaller.ui.theme.DarkStatusGreen
 import com.tvinstaller.ui.theme.LightStatusGreen
 import com.tvinstaller.ui.theme.LocalIsDarkTheme
@@ -76,9 +74,6 @@ fun SettingsScreen(
     onThemeChange: (ThemeMode) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val adbState by AppGraph.adb.state.collectAsState()
-    val adbIp by AppGraph.adb.currentIp.collectAsState()
-    val retryCount by AppGraph.adb.retryCount.collectAsState()
     val dark = LocalIsDarkTheme.current
     val tagBg = if (dark) DarkStatusGreen else LightStatusGreen
 
@@ -115,13 +110,6 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                ConnectionStatusBar(
-                    state = adbState,
-                    ip = adbIp,
-                    retryCount = retryCount,
-                    onRetry = { AppGraph.adb.retryNow() },
-                    label = ips.firstOrNull { it.ip == adbIp }?.label,
-                )
                 Spacer(Modifier.height(20.dp))
 
                 /* ---------- 电视列表：标题 + 右上角 ＋ ---------- */
