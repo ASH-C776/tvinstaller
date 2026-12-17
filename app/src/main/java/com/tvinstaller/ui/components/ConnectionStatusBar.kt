@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -149,13 +152,13 @@ fun ConnectionStatusBar(
             modifier = Modifier.weight(1f),
         )
         if (onPick != null) {
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "切换 ⌄",
-                color = ink.copy(alpha = 0.72f),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+            Spacer(Modifier.width(2.dp))
+            // 只留折线箭头：整条已经可点，文字「切换」是重复信息，箭头本身就说明「可以展开选」
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = "选择电视",
+                tint = ink.copy(alpha = 0.8f),
+                modifier = Modifier.size(24.dp),
             )
         }
         if (trailing != null && (canRetry || onPick != null)) {
