@@ -96,6 +96,9 @@ import com.tvinstaller.AppGraph
 import com.tvinstaller.R
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.RemoteOps
+import com.tvinstaller.ime.ImePack
+import com.tvinstaller.ime.ImeLinkState
+import com.tvinstaller.ime.ImePresence
 import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.components.ConnectionStatusBar
 import com.tvinstaller.ui.theme.DarkKeyBrick
@@ -124,8 +127,8 @@ private val OkKeySize = 76.dp
 private val HomeKeySize = 68.dp
 /** 统一线距：任一按键的**边缘**到最近那条分割线的距离（各键等距，不按键大小摊） */
 private val EdgeGap = 48.dp
-/** 屏太矮时的最小边缘距 */
-private val EdgeGapMin = 16.dp
+/** 屏太矮时的最小边缘距（窄屏横放时靠它继续压缩，保证不与顶部输入条重叠） */
+private val EdgeGapMin = 8.dp
 private val LineStroke = 1.dp
 private val GroupBottomPad = 56.dp  // 整组底边距
 private val PillGap = 8.dp          // 主页键与两侧胶囊的间距
@@ -139,8 +142,8 @@ private val VolHotHeight = 96.dp
 private val KeyStackBase = 308.dp
 /** 音量键上下各留出的热区余量：(96 − 68) / 2 */
 private val VolHotPad = (VolHotHeight - VolKeySize) / 2
-/** 顶部为标题与连接状态条预留的高度，四区线距据此自适应 */
-private val TopReserve = 148.dp
+/** 顶部为标题、连接状态条、电视输入条预留的高度，四区线距据此自适应 */
+private val TopReserve = 202.dp
 /**
  * 单击确认窗口：手指按下后必须在这段时间内抬起才算「一次点击」。
  * 超过就当作「按住了在犹豫」，抬手不再触发 OK/主页，只给一记轻震提示作废。
@@ -180,7 +183,127 @@ fun RemoteScreen(
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     // 使用说明弹层
     var showHelp by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(showHelp) { onOverlayChange(showHelp) }
+    // 电视输入：本地草稿、配对弹层、配对错误
+    val imeLink by AppGraph.ime.state.collectAsState()
+    var imeText by rememberSaveable { mutableStateOf("") }
+    var showPair by rememberSaveable { mutableStateOf(false) }
+    var pairError by remember { mutableStateOf<String?>(null) }
+    // 电视上没装喵喵输入法时，配对层先变成"安装引导"
+    var imeMissing by remember { mutableStateOf(false) }
+    var imeInstalling by remember { mutableStateOf(false) }
+    var imeStage by remember { mutableStateOf("") }
+    var imeInstallError by remember { mutableStateOf<String?>(null) }
+    // 正在查电视有没有装输入法（点下去到出结果之间防空转）
+    var imeChecking by remember { mutableStateOf(false) }
+    val imeIp = adbIp ?: AppGraph.prefs.getDefaultIp()?.ip
+    // 最近一次在本机打字的时间：电视回传内容时，正在打字就先不覆盖手机输入框
+    var lastLocalEditMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        AppGraph.ime.onEcho = { s ->
+            if (System.currentTimeMillis() - lastLocalEditMs > 600 && s != imeText) imeText = s
+        }
+        AppGraph.ime.onNotice = { tip ->
+            // 电视没写进去（没开输入框 / 输入框拒收）：给个提示，别让人以为已经上屏
+            message = tip
+        }
+    }
+    LaunchedEffect(showHelp, showPair) { onOverlayChange(showHelp || showPair) }
+
+    // 输入法链路状态变化：需要配对就弹层，连上就收起，失败落到弹层里的错误行
+    LaunchedEffect(imeLink) {
+        when (val s = imeLink) {
+            is ImeLinkState.NeedPair -> {
+                pairError = null
+                showPair = true
+            }
+            is ImeLinkState.Connected -> {
+                showPair = false
+                pairError = null
+            }
+            is ImeLinkState.Failed -> {
+                if (showPair) pairError = s.reason else message = s.reason
+            }
+            else -> {}
+        }
+    }
+
+    // 打开电视输入：地址沿用当前电视；先确认电视上装了喵喵输入法，没装就先推安装
+    fun openImeInput() {
+        val ip = imeIp
+        if (ip == null) {
+            message = "先在设置里添加电视 IP"
+            Haptics.fail()
+            return
+        }
+        if (imeChecking || imeInstalling) return
+        pairError = null
+        imeInstallError = null
+        if (adbState != AdbState.Connected) {
+            // 连不上 ADB 就查不到安装情况，按老路子直接试连输入通道
+            imeMissing = false
+            AppGraph.ime.connect(ip)
+            return
+        }
+        imeChecking = true
+        scope.launch {
+            val presence = AppGraph.adb.withConnection { ImePack.probe(it) }
+            imeChecking = false
+            if (presence is ImePresence.Missing) {
+                imeMissing = true
+                showPair = true
+            } else {
+                imeMissing = false
+                AppGraph.ime.connect(ip)
+            }
+        }
+    }
+
+    /** 把内置的喵喵输入法装到电视并设为默认，装完直接进配对 */
+    fun installIme() {
+        val ip = imeIp ?: return
+        if (imeInstalling) return
+        imeInstalling = true
+        imeInstallError = null
+        imeStage = "正在连接电视…"
+        scope.launch {
+            val err = AppGraph.adb.withConnection { dadb ->
+                ImePack.install(context, dadb) { s -> imeStage = s }
+            }
+            imeInstalling = false
+            imeStage = ""
+            when {
+                err == null && adbState != AdbState.Connected -> {
+                    imeInstallError = "连接已断开，请重连后重试"
+                }
+                err == null -> {
+                    imeMissing = false
+                    Haptics.tick()
+                    message = "喵喵输入法已装好，电视上现在显示配对码"
+                    // 输入法刚起来，等它把 47231 端口开出来再连
+                    delay(800)
+                    AppGraph.ime.connect(ip)
+                }
+                else -> imeInstallError = err
+            }
+        }
+    }
+
+    fun pairIme(code: String) {
+        val ip = imeIp ?: return
+        pairError = null
+        AppGraph.ime.connect(ip, code)
+    }
+
+    // ADB 一连上、且这台电视以前配对过，就静默把输入通道也接上（不弹配对层）
+    LaunchedEffect(adbState, imeIp) {
+        val ip = imeIp ?: return@LaunchedEffect
+        if (adbState == AdbState.Connected &&
+            AppGraph.prefs.getImeToken(ip) != null &&
+            imeLink is ImeLinkState.Idle
+        ) {
+            AppGraph.ime.connect(ip)
+        }
+    }
     var isCapturing by remember { mutableStateOf(false) }
     // 截图成功后的缩略图（2 秒自动消失）
     var shotPreview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -200,6 +323,11 @@ fun RemoteScreen(
     // 键的实测位置（换算到页面坐标），命中区据此划分
     var boxTopWin by remember { mutableFloatStateOf(0f) }
     var boxLeftWin by remember { mutableFloatStateOf(0f) }
+    /** 连接状态条的下边缘、上区（关机/截屏）的上边缘：输入条在两者之间居中 */
+    var statusBottomWin by remember { mutableFloatStateOf(0f) }
+    var topKeyTopWin by remember { mutableFloatStateOf(0f) }
+    /** 顶栏内容的窗口坐标原点：子元素 offset 是相对内容区（已让开状态栏）的，换算时要减掉 */
+    var contentTopWin by remember { mutableFloatStateOf(0f) }
     var okTopY by remember { mutableFloatStateOf(0f) }
     var okBottomY by remember { mutableFloatStateOf(0f) }
     var homeTopY by remember { mutableFloatStateOf(0f) }
@@ -497,6 +625,7 @@ fun RemoteScreen(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
+                    .onGloballyPositioned { contentTopWin = it.positionInWindow().y }
                     .padding(start = 20.dp, end = 16.dp, top = 2.dp),
             ) {
                 Row(
@@ -518,7 +647,54 @@ fun RemoteScreen(
                     ip = adbIp,
                     retryCount = retryCount,
                     onRetry = { AppGraph.adb.retryNow() },
+                    modifier = Modifier.onGloballyPositioned {
+                        statusBottomWin = it.positionInWindow().y + it.size.height
+                    },
                 )
+            }
+
+            /* ---------- 电视输入条：浮在「连接状态条」与「关机/截屏」之间居中 ---------- */
+            val barHeightPx = with(density) { TvInputBarHeight.toPx() }
+            val gapTop = statusBottomWin
+            val gapBottom = topKeyTopWin
+            val gapCenter = if (gapTop > 0f && gapBottom > gapTop) (gapTop + gapBottom) / 2f else 0f
+            val barTopPx = when {
+                gapCenter > 0f ->
+                    (gapCenter - barHeightPx / 2f)
+                        .coerceAtLeast(gapTop + with(density) { 4.dp.toPx() })
+                        .coerceAtMost(
+                            (gapBottom - barHeightPx - with(density) { 4.dp.toPx() })
+                                .coerceAtLeast(gapTop + with(density) { 4.dp.toPx() })
+                        )
+                else -> gapTop
+            }
+            if (barTopPx > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 16.dp)
+                        .offset(y = with(density) { (barTopPx - contentTopWin).toDp() }),
+                ) {
+                    TvInputBar(
+                        link = imeLink,
+                        text = imeText,
+                        onTextChange = {
+                            imeText = it
+                            lastLocalEditMs = System.currentTimeMillis()
+                            AppGraph.ime.sendText(it)
+                        },
+                        onTapWhenOffline = { openImeInput() },
+                        onNextField = { AppGraph.ime.nextField() },
+                        onSend = {
+                            // 回车 = 把这一格落定，再请求电视走到下一格。
+                            // 不清空手机输入框：切框成功时电视会把新框内容 echo 回来，
+                            // 切不动时手机内容和电视保持一致，不会出现「手机空了、电视还有字」。
+                            AppGraph.ime.commit(imeText)
+                            AppGraph.ime.nextField()
+                        },
+                    )
+                }
             }
 
             /* ---------- 两条分界线现在作为布局元素放在三段 Column 里，保证线距严格相等 ---------- */
@@ -671,7 +847,9 @@ fun RemoteScreen(
                 /* ---------- 上区：关机 / 截屏 ---------- */
                 // 左右宽度被这两枚键平均分成 3 份：左留白 = 键间距 = 右留白
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { topKeyTopWin = it.positionInWindow().y },
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -874,6 +1052,26 @@ fun RemoteScreen(
 
     if (showHelp) {
         RemoteHelpSheet(onDismiss = { showHelp = false })
+    }
+    // 电视输入配对弹层：只需要 6 位码，地址沿用当前电视
+    if (showPair) {
+        ImePairSheet(
+            ip = imeIp ?: "当前电视",
+            error = pairError,
+            busy = imeLink is ImeLinkState.Connecting,
+            onPair = { pairIme(it) },
+            imeMissing = imeMissing,
+            installing = imeInstalling,
+            stageText = imeStage,
+            installError = imeInstallError,
+            onInstallIme = { installIme() },
+            onDismiss = {
+                showPair = false
+                pairError = null
+                imeMissing = false
+                imeInstallError = null
+            },
+        )
     }
 }
 

@@ -78,8 +78,39 @@ class Prefs(context: Context) {
         save(getIps().map { it.copy(isDefault = it.ip == ip && it.port == port) })
     }
 
-    /** 最近安装记录（最多 2 条，新记录在前） */
-    fun getRecentInstalls(): List<RecentInstall> {
+    /* ---------------- 电视输入法（喵喵输入法 TV）配对令牌 ---------------- */
+
+    /** 取某台电视的输入法令牌；没配对过返回 null */
+    fun getImeToken(ip: String): String? = getImeTokens()[ip]
+
+    fun setImeToken(ip: String, token: String) {
+        val m = getImeTokens().toMutableMap()
+        m[ip] = token
+        saveImeTokens(m)
+    }
+
+    fun clearImeToken(ip: String) {
+        val m = getImeTokens().toMutableMap()
+        if (m.remove(ip) != null) saveImeTokens(m)
+    }
+
+    private fun getImeTokens(): Map<String, String> {
+        val raw = sp.getString(KEY_IME_TOKENS, null) ?: return emptyMap()
+        return try {
+            val o = JSONObject(raw)
+            o.keys().asSequence().associateWith { o.getString(it) }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun saveImeTokens(m: Map<String, String>) {
+        val o = JSONObject()
+        m.forEach { (k, v) -> o.put(k, v) }
+        sp.edit().putString(KEY_IME_TOKENS, o.toString()).apply()
+    }
+
+    /** 最近安装记录（最多 2 条，新记录在前） */    fun getRecentInstalls(): List<RecentInstall> {
         val raw = sp.getString(KEY_RECENT, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
@@ -131,6 +162,7 @@ class Prefs(context: Context) {
         private const val KEY_IPS = "ip_list"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_RECENT = "recent_installs"
+        private const val KEY_IME_TOKENS = "ime_tokens"
 
         // 已废弃的旧键位（仅用于一次性清理）
         private const val LEGACY_CACHED_APPS = "cached_apps"

@@ -1,0 +1,182 @@
+# 喵喵输入法 TV（Maomao IME）技术方案
+
+> 目标：手机打字 → 电视输入框直接出字。电视端不画键盘，只做一个「接收器式输入法」。
+> 适用工程：`D:\Doubao\adb`（TVInstaller 仓库），新增 `:ime` 模块，`:app` 里加一个常驻输入条。
+
+---
+
+## 1. 一句话结论
+
+**不走 ADB 传文本，走电视上的独立 TCP 通道；ADB 只负责「装好、开好」这一下。**
+
+| | ADB 传文本（旧想法） | 独立 TCP（本方案） |
+|---|---|---|
+| 依赖 | 电视「网络调试」必须一直开着 | 只要输入法被选中 |
+| 重启后 | 创维这类 ROM 会关 ADB，通道直接断 | 不受影响 |
+| 时延 | 每条 `am broadcast` 几十 ~ 几百 ms | 局域网 socket，个位数 ms |
+| 双向 | 难（要 `logcat` 回读） | 天然双向，电视端能回显当前输入内容 |
+| 中文 | 靠 shell 转义，符号容易坏 | JSON + UTF-8，原样过 |
+
+ADB 仍然离不开，但只用于四件事：`pm install` 装输入法、`ime enable` / `ime set` 切换、读电视 IP、读已装版本号。做完这四步就该退休。
+
+---
+
+## 2. 电视端：喵喵输入法 TV
+
+### 2.1 定位
+它**不是输入法键盘**，是「接收输入法」。之所以必须实现为 `InputMethodService`，是因为只有 IME 才能拿到目标输入框的 `InputConnection`，绕开 IME 就只能靠事件注入（拼音合成、中文丢字都是这么来的）。
+
+### 2.2 界面（极简，一条）
+- 默认面板高度约 96dp，一条浅色横条：
+  - 左：状态圆点（灰=未连接 / 绿=已连接）＋ `喵喵输入法`
+  - 右：一个小「切换」按钮 → 打开系统输入法设置
+- 不画任何按键。中文、emoji、标点全部由手机端输入法完成。
+- 「切换」这个按钮**必须留**：IME 是自己声明为默认输入法的，如果没有任何出口，用户遇到问题就卡死在喵喵里出不来。这是唯一不能省的元素。
+
+### 2.3 上屏逻辑
+1. 手机端每次内容变化 → 发全量字符串；
+2. IME 收到 → `setComposingText(text, 1)` 后立刻 `finishComposingText()`，让文本**立即落定**、不闪下划线；
+3. 手机端点「完成 / 回车」→ 发 `commit` 指令 → `commitText` + `sendKeyEvent(ENTER)`（按需）→ 电视端自动收起面板；
+4. 手机端清空 → 发全量空串，等价于全选删除。
+
+光标、选区、emoji 面板、多行编辑 v1 全不做。
+
+### 2.4 技术要点（IME 的坑）
+- `InputMethodService` 只在被选中 / 有输入框时存活，**不能当常驻服务用**。socket 在 `onCreate` 起、`onDestroy` 关。
+- 用户切回电视原生输入法后，端口就没了 → 手机端连不上，输入条显示「电视未使用喵喵输入法」，并提供「一键切回」按钮（走 ADB `ime set`，如果 ADB 也不通就提示去电视设置里手动切）。
+- 消息到达时 `getCurrentInputConnection()` 可能为 null（正在切换输入框）→ 缓存最后一次连接，且只在 `onStartInput` 之后写。
+- `onStartInput` 里读 `EditorInfo.inputType`：数字/电话/密码 → 通知手机端切数字键盘（顺手做，成本很低）。
+- Android 8+ 广播限制与 `am broadcast` 包名参数问题，本方案不需要广播，天然规避。
+
+---
+
+## 3. 通道与配对
+
+- 端口：**固定 47231**（可在电视端设置里改，手机端存；固定端口是为了手机端不用扫描）
+- 传输：TCP + 换行分隔 JSON（UTF-8），单条上限 64KB
+- 配对：IME 首次启动生成 **6 位数字码**，显示在电视面板上（首次连接时显示 5 分钟）；手机端第一次连接带码握手，服务端下发 `token`（UUID），手机端持久化，之后直连不再要码
+- 一台电视只绑一台手机；手机端可「解绑」，电视端清空 token 后回到待配对
+- 局域网明文 + token 认证：防同网段误注入即可，不做加密（家庭网络）
+
+### 3.1 协议（v1）
+```
+C→S  {"t":"hello","v":1,"code":"123456","dev":"Pixel"}      首次配对
+S→C  {"t":"ok","token":"<uuid>","ime":"com.kijeye.maomaoime"}  
+C→S  {"t":"hello","v":1,"token":"<uuid>"}                    之后每次
+S→C  {"t":"state","text":"电视输入框当前内容","hint":"number"}  可选，用于手机端回显
+C→S  {"t":"text","s":"你好世界"}                              全量下发
+C→S  {"t":"commit"}                                          落定并收起
+```
+`state` 是加分的：手机端输入条能显示电视上已有的文字（比如搜索框里原来有内容），不会盲打。
+
+---
+
+## 4. 手机端：TV 助手里的输入条
+
+- 位置：遥控页顶栏（「TV助手 / 连接状态」）下方，一整行 48dp 胶囊；未连接时置灰
+- 点击 → 弹出手机系统键盘（Compose `BasicTextField` + `FocusRequester`），内容变化 debounce 300ms 后发全量
+- 状态：只用一个圆点（灰/绿/红），不弹 toast、不写提示文案
+- 手机键盘上的「完成」→ 发 `commit`，顺手收起手机键盘
+- 设置页增两处开关：「喵喵输入法」安装/启用/恢复原输入法、当前绑定设备信息与解绑
+
+---
+
+## 5. 工程组织
+
+```
+D:\Doubao\adb
+├── app/                    现有手机端（TV 助手）
+│   └── src/main/assets/maomaoime-<ver>.apk   ← 构建时由 :ime 产物拷入
+├── ime/                    新增：电视端输入法（独立 APK）
+│   ├── applicationId = com.kijeye.maomaoime
+│   ├── minSdk 21 / targetSdk 24（IME 不需要高 target，绕开前台服务限制）
+│   └── 纯 View 实现，不引 Compose（体积 100~300KB）
+└── settings.gradle.kts     加 include(":ime")
+```
+
+- 签名：`ime` 复用根目录 `keystore.properties`，与手机端同签名，省事
+- 打包：`app` 加一个 task，依赖 `:ime:assembleRelease` 并把产物复制到 `app/src/main/assets/`，文件名带版本号，手机端据此判断是否需要升级
+- 升级判断：`pm dump com.kijeye.maomaoime` 读 versionCode，低于内置版本就 `pm install -r`
+- 装法：push 到 `/data/local/tmp/` 再 `pm install -r`（避免流式通道在部分电视 ROM 上失败）
+
+---
+
+## 6. 首次使用流程（全自动，用户只按一次「开启」）
+
+1. 手机点「开启手机输入」
+2. `pm path` 检测是否已装 → 没装就 push + `pm install -r`
+3. `ime enable com.kijeye.maomaoime/.MaomaoImeService`，`ime set` 切成喵喵，**记下原 IME id 存 prefs**
+4. 电视面板显示 6 位码；手机读取面板文字？→ 不做 OCR，改为：手机端提示「看一眼电视上的数字」，由用户输一次；或走 ADB 读（IME 把码写进 log / 或经 `settings` 读出）。**建议先做手动输入一次**，简单可靠
+5. 之后每次：连 47231（token）→ 输入条可用
+
+失败兜底：`ime set` 被 ROM 拦 → 提示去电视「设置 → 输入法」手动切；socket 连不上 → 提示检查是否同网段，或改用 ADB 通道（`adb forward tcp:47231 localabstract:maomaoime`，需要电视 ADB 在线）。
+
+---
+
+## 7. 风险清单
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| 电视 ROM 限制 IME 切换 | 装了用不了 | ADB 强设 + 手动兜底提示 |
+| **横屏电视默认被判「全屏输入法」**（实测已确认） | 面板铺满整屏或干脆不显示 | `onEvaluateFullscreenMode()` 强制返回 `false`，实测后 96dp 薄条正常显示（144px @1080p） |
+| 手机与电视不在同一网段（访客 WiFi / AP 隔离） | socket 连不上 | 检测后提示；备用 ADB forward 通道 |
+| 输入法被系统杀掉 | 通道断 | 面板状态点实时反映；重连自动 |
+| 部分电视输入框只接受按键事件（游戏类） | 无法输入 | v1 不支持，明确边界 |
+| 长文本 / 中文长句 | 单条过大 | 64KB 分片，按 4KB 切 |
+| 用户忘记当前是喵喵输入法 | 电视遥控打字失效 | 面板常驻一条 + 切换按钮 |
+| **force-stop / 覆盖安装输入法包**（实测已确认） | 系统把默认输入法回退到原输入法，喵喵掉线 | 升级用 `install -r` 后必须立刻 `ime set` 回来；绝不 force-stop 自己的输入法 |
+
+---
+
+## 7.1 真机验证结论（2026-12-17，创维 8R710_A7EP / Android 13）
+
+验证工程：`D:\Doubao\maomao-verify`（standalone，蛋壳输入法 `com.maomao.ime.tv` + 双输入框测试 Activity）。
+
+| 待验证项 | 结果 |
+|---|---|
+| 能否 `ime enable` / `ime set` 第三方输入法 | ✅ 成功，系统默认输入法可被切换 |
+| 96dp 薄面板是否显示 | ✅ 显示为底部一条（1080p 下 144px，约占 7.5%） |
+| 系统是否误判全屏模式 | ⚠️ 默认返回 `true`，必须强制 `false` 才能显示薄面板 |
+| 面板开着时遥控器方向键是否穿透到 App | ✅ 穿透：App 收到 `KEY down code=20`，焦点 A→B |
+| 换框时 `onStartInput` 是否重回调 | ✅ `onFinishInput` → `onStartInput(fieldId=2)`，面板不重建、不退出 |
+| 能否识别新框类型 | ✅ 读 `inputType=TEXT/PASSWORD(129)`，可据此切手机键盘 |
+| `setComposingText` + 中文上屏 | ✅ 广播注入「你好世界」原样落屏，无乱码 |
+| 默认输入法 | 出厂即搜狗 TV 版 `com.sogou.inputmethod.iot`（用户说的「扫码输入」那个） |
+
+结论：**「输入法常开 + 遥控器直接换框」这条路成立**，不需要像搜狗那样先 Back 退出输入法。
+
+### 7.1.1 socket 链路验证（MuMu 12 / Android 15，x86_64）
+
+蛋壳里加了最小 TCP 通道后实测：
+
+| 待验证项 | 结果 |
+|---|---|
+| 端口可达 | ✅ 直连 `192.168.31.173:47231` 成功，`TcpClient.Connect` 11–15ms |
+| 配对握手 | ✅ 6 位码换 token；重连带 token 直接 `bound:true`，不再要码 |
+| 单条上屏延迟 | ✅ 端到端 1–5ms（`applyText` 本体 1–5ms），中文无乱码 |
+| 持连接中途切换输入框 | ✅ `fieldId=1 → 2`、`TEXT → PASSWORD`，连接全程不断，后续文字落到新框 |
+| 断线处理 | ✅ 客户端断开后服务端还能接受下一次连接 |
+| 长稳 | ⚠️ 首轮测试中 MuMu 实例整体崩过一次（非应用异常，实例 `is_android_started` 变 false），用 `MuMuManager.exe control -v 0 launch` 重启后复测正常 |
+
+踩到两个环境坑（仅模拟器相关，真机无此问题）：
+- MuMu 带硬键盘，`show_ime_with_hard_keyboard=0` 时输入法根本不显示，需置 1（或直接点输入框）；
+- 对输入法包 `force-stop` 后，默认输入法会被 MuMu 重置回自带搜狗，必须重新 `ime set`。
+
+
+---
+
+## 8. 里程碑
+
+- **M1 链路验证（半天）**：手搓一个最小 IME（只打日志 + 起 socket），在电视上 `ime enable/set` 成功、手机 `telnet` 发一段中文能进搜索框
+- **M2 输入法成型**：面板一条、状态点、切换按钮、token 配对、全量上屏 + commit
+- **M3 手机端接入**：遥控页输入条、安装/启用/恢复流程、绑定管理
+- **M4 打磨**：输入类型联动（数字/密码）、`state` 回显、断线重连、升级检测
+
+---
+
+## 9. 待拍板
+
+1. 包名用 `com.kijeye.maomaoime` 还是 `com.maomao.ime.tv`
+2. 配对码：手动输入一次（推荐，稳），还是想办法自动读
+3. `ime` 的 APK 内嵌进 TV 助手（+200KB 左右，离线可用）还是运行时从 Release 下载
+4. 电视面板那条要不要保留「切换」按钮（推荐保留）

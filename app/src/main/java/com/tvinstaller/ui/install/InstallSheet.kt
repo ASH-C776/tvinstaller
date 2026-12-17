@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -33,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,8 @@ import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.InstallOutcome
 import com.tvinstaller.adb.Installer
 import com.tvinstaller.data.RecentInstall
+import com.tvinstaller.ime.ImePack
+import com.tvinstaller.ime.ImePresence
 import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.theme.DarkStatusGreen
 import com.tvinstaller.ui.theme.DarkStatusRed
@@ -94,6 +98,46 @@ fun InstallSheet(onDismiss: () -> Unit) {
     var stageText by remember { mutableStateOf("") }
     var pendingSignatureConflict by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(AppGraph.prefs.getRecentInstalls()) }
+
+    // ---- 内置的喵喵输入法：检查 / 安装 ----
+    var imePresence by remember { mutableStateOf<ImePresence?>(null) }
+    var imeProbing by remember { mutableStateOf(false) }
+    var imeBusy by remember { mutableStateOf(false) }
+    var imeStage by remember { mutableStateOf("") }
+    var imeTip by remember { mutableStateOf<String?>(null) }
+    var imeTipOk by remember { mutableStateOf(false) }
+
+    LaunchedEffect(adbState) {
+        if (adbState != AdbState.Connected) {
+            imePresence = null
+            return@LaunchedEffect
+        }
+        imeProbing = true
+        imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
+        imeProbing = false
+    }
+
+    fun installIme() {
+        if (imeBusy || adbState != AdbState.Connected) return
+        imeBusy = true
+        imeTip = null
+        imeStage = "正在连接电视…"
+        scope.launch {
+            val err = AppGraph.adb.withConnection { dadb ->
+                ImePack.install(context, dadb) { s -> imeStage = s }
+            }
+            imeBusy = false
+            imeStage = ""
+            if (err == null && adbState == AdbState.Connected) {
+                imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
+                imeTipOk = true
+                imeTip = "喵喵输入法已装好并设为默认"
+            } else {
+                imeTipOk = false
+                imeTip = err ?: "连接已断开，请重连后重试"
+            }
+        }
+    }
 
     val installing = uiState is InstallUiState.Installing
 
@@ -223,6 +267,69 @@ fun InstallSheet(onDismiss: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(4.dp))
+
+            // 内置喵喵输入法：不用选文件，一键装到电视并设为默认
+            val imeTone = when {
+                imeBusy -> "正在安装…"
+                imeProbing -> "正在检查电视…"
+                imePresence is ImePresence.Installed && (imePresence as ImePresence.Installed).isDefault ->
+                    "已安装，且是默认输入法 · 点一下可更新"
+                imePresence is ImePresence.Installed -> "已安装，但不是默认输入法 · 点一下修正"
+                imePresence is ImePresence.Missing -> "电视上还没装 · 点一下自动安装并设为默认"
+                else -> "未连接电视"
+            }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = adbState == AdbState.Connected && !imeBusy && !installing) {
+                        installIme()
+                    },
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                ),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "安装喵喵输入法到电视",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = imeStage.ifBlank { imeTone },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (imeTip != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = imeTip!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = if (imeTipOk) {
+                        if (dark) DarkStatusGreen else LightStatusGreen
+                    } else {
+                        if (dark) DarkStatusRed else LightStatusRed
+                    },
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
 
             Card(
                 modifier = Modifier

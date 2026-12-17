@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -95,11 +96,12 @@ fun AppSheet(
                     onClick = dismiss,
                 ),
         )
-        // 弹层本体：贴底、铺满宽度、一路画到屏幕最下沿
+        // 弹层本体：贴底、铺满宽度、一路画到屏幕最下沿；系统键盘弹起时整体上移，别把内容挡住
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .imePadding()
                 .onSizeChanged { sheetHeightPx = it.height.toFloat() }
                 .graphicsLayer { translationY = progress.value * sheetHeightPx + dragY.value },
             shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
