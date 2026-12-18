@@ -87,6 +87,18 @@ class TvInputClient(private val prefs: Prefs) {
     /** 断线后自动重连的次数，连上就清零，最多 3 次 */
     private var reconnectAttempts = 0
 
+    /**
+     * 会话代号：每次 startSession 自增。
+     * 旧会话被 cancel/关 socket 时，它的 catch/finally 还会跑一遍；没有代号的话
+     * 它会把 "Socket closed" 写到刚起来的**新**会话头上，并把新 socket 关掉——
+     * 表现出来就是「明明重新连了，屏幕上永远是 Socket closed」。
+     */
+    private var generation = 0
+
+    /** 掉线后那次延迟 2 秒的重连任务：手动 connect 时必须先掐掉，
+     *  否则它会在 2 秒后 startSession，把用户刚连好的会话顶掉 */
+    private var reconnectJob: Job? = null
+
     /** 当前连着的电视 IP，用于重连 */
     var currentIp: String? = null
         private set
@@ -130,9 +142,49 @@ class TvInputClient(private val prefs: Prefs) {
 
     /** 真正起一条会话；重置重连计数只发生在用户可见的 connect() 里 */
     private fun startSession(ip: String, code: String?) {
+        val gen = ++generation
         job?.cancel()
+        job = null
+        reconnectJob?.cancel()
+        reconnectJob = null
         closeSocket()
-        job = scope.launch { runSession(ip, code) }
+        job = scope.launch { runSession(ip, code, gen) }
+    }
+
+    /**
+     * 连上，等它落定（最多 attempts 轮）。给「点输入框」这种一次性动作使用：
+     * 刚从系统输入法切回喵喵时，电视那边输入法进程/端口要过一会儿才起来，
+     * 一刀切的单次 connect 会立刻失败。
+     */
+    suspend fun ensureConnected(ip: String, attempts: Int = 3): ImeLinkState {
+        var last: ImeLinkState = _state.value
+        repeat(attempts) { round ->
+            val cur = _state.value
+            if (cur is ImeLinkState.Connected && currentIp == ip) return cur
+            if (cur is ImeLinkState.NeedPair) return cur
+            if (cur is ImeLinkState.Connecting) awaitSettled(4_000)
+            if (_state.value !is ImeLinkState.Connected) connect(ip)
+            last = awaitSettled(4_000)
+            if (last is ImeLinkState.Connected || last is ImeLinkState.NeedPair) return last
+            if (round < attempts - 1) delay(700)
+        }
+        return last
+    }
+
+    /** 等到状态不再是「正在连」（成功/需要配对/失败都算落定） */
+    private suspend fun awaitSettled(timeoutMs: Long): ImeLinkState {
+        val end = System.currentTimeMillis() + timeoutMs
+        var sawConnecting = false
+        while (System.currentTimeMillis() < end) {
+            when (val s = _state.value) {
+                is ImeLinkState.Connecting -> sawConnecting = true
+                is ImeLinkState.Connected, is ImeLinkState.NeedPair -> if (sawConnecting) return s
+                is ImeLinkState.Failed -> if (sawConnecting) return s
+                ImeLinkState.Idle -> {}
+            }
+            delay(80)
+        }
+        return _state.value
     }
 
     /** 断线后手动重试（沿用当前 IP） */
@@ -142,15 +194,18 @@ class TvInputClient(private val prefs: Prefs) {
     }
 
     fun disconnect() {
+        generation++          // 让正在跑的会话彻底退出
         job?.cancel()
         job = null
+        reconnectJob?.cancel()
+        reconnectJob = null
         heartbeatJob?.cancel()
         textJob?.cancel()
         closeSocket()
         _state.value = ImeLinkState.Idle
     }
 
-    private suspend fun runSession(ip: String, code: String?) {
+    private suspend fun runSession(ip: String, code: String?, gen: Int) {
         _state.value = ImeLinkState.Connecting
         try {
             val s = Socket()
@@ -171,6 +226,7 @@ class TvInputClient(private val prefs: Prefs) {
 
             val line = withTimeoutOrNull(HELLO_TIMEOUT_MS) { br.readLine() }
                 ?: throw IllegalStateException("电视没有回应")
+            if (gen != generation) return
             val o = JSONObject(line)
             when (o.optString("t")) {
                 "ok" -> {
@@ -222,12 +278,16 @@ class TvInputClient(private val prefs: Prefs) {
             }
             _state.value = ImeLinkState.Failed("电视输入已断开")
         } catch (e: Throwable) {
+            // 旧会话收尾：别把它被关掉时抛的 "Socket closed" 记到新会话头上
+            if (gen != generation) return
             if (_state.value == ImeLinkState.Connecting) {
                 _state.value = ImeLinkState.Failed(describe(e))
             } else {
                 _state.value = ImeLinkState.Failed("电视输入已断开")
             }
         } finally {
+            // 不是当前这一代：把收尾全交给新会话，这里碰 socket 会把新 socket 关掉
+            if (gen != generation) return
             heartbeatJob?.cancel()
             closeSocket()
             // 从 Connected 掉下来的（不是配对失败/主动断开）：静默重连 3 次
@@ -235,10 +295,11 @@ class TvInputClient(private val prefs: Prefs) {
             val ipNow = currentIp
             if (dropped && ipNow != null && reconnectAttempts < MAX_RECONNECT) {
                 reconnectAttempts++
-                scope.launch {
+                reconnectJob?.cancel()
+                reconnectJob = scope.launch {
                     delay(2000)
                     // 这期间用户可能已经手动切了电视或断开
-                    if (currentIp == ipNow && _state.value is ImeLinkState.Failed) {
+                    if (gen == generation && currentIp == ipNow && _state.value is ImeLinkState.Failed) {
                         startSession(ipNow, null)
                     }
                 }

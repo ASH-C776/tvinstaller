@@ -276,28 +276,36 @@ fun RemoteScreen(
             return
         }
         imeChecking = true
+        toast("正在检查电视输入法…")
         scope.launch {
-            val presence = AppGraph.adb.withConnection { ImePack.probe(it) }
-            if (presence is ImePresence.Missing) {
-                imeChecking = false
-                imeMissing = true
-                showPair = true
-                return@launch
-            }
-            imeMissing = false
-            // 装了但不是电视当前的默认输入法（可能刚在电视上被切回系统输入法）：
-            // 点输入框就顺手切回喵喵，不用让用户自己去设置里翻
-            if (presence is ImePresence.Installed && !presence.isDefault) {
-                val switched = AppGraph.adb.withConnection { ImePack.setDefault(it) }
-                if (switched != true) {
-                    imeChecking = false
-                    toast("电视不让手机改默认输入法，请在电视设置里选喵喵输入法", isError = true)
-                    Haptics.fail()
+            try {
+                val presence = AppGraph.adb.withConnection { ImePack.probe(it) }
+                if (presence is ImePresence.Missing) {
+                    imeMissing = true
+                    showPair = true
                     return@launch
                 }
+                imeMissing = false
+                // 装了但不是电视当前的默认输入法（在电视上被切回了系统输入法）：先切回来。
+                // 探不到（probe 返回 null，ADB 抽风）时也按「不是默认」处理，切一次是幂等的。
+                val isDefault = (presence as? ImePresence.Installed)?.isDefault == true
+                if (!isDefault) {
+                    val switched = AppGraph.adb.withConnection { ImePack.setDefault(it) }
+                    if (switched != true) {
+                        toast("电视不让手机改默认输入法，请在电视设置里选喵喵输入法", isError = true)
+                        Haptics.fail()
+                        return@launch
+                    }
+                    // 刚切过去，电视那边输入法进程和 47231 端口要过一会儿才起来
+                    delay(400)
+                }
+                val link = AppGraph.ime.ensureConnected(ip)
+                if (link is ImeLinkState.Failed) {
+                    toast("电视上点一下输入框，再点这里", isError = true)
+                }
+            } finally {
+                imeChecking = false
             }
-            imeChecking = false
-            AppGraph.ime.connect(ip)
         }
     }
 
@@ -322,7 +330,7 @@ fun RemoteScreen(
                     toast("喵喵输入法已装好")
                     // 输入法刚起来，等它把 47231 端口开出来再连
                     delay(800)
-                    AppGraph.ime.connect(ip)
+                    AppGraph.ime.ensureConnected(ip)
                 }
                 // 装上了但电视不让 shell 改默认：留在安装层里给一句手动提示，别把人推去配对（那个码这时候看不到）
                 is ImeInstallResult.InstalledNotDefault -> {
