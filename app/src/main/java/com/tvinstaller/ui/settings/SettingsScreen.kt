@@ -57,6 +57,7 @@ import com.tvinstaller.AppGraph
 import com.tvinstaller.data.IpEntry
 import com.tvinstaller.data.Prefs
 import com.tvinstaller.ui.components.AppSheet
+import com.tvinstaller.ui.remote.Haptics
 import com.tvinstaller.ui.theme.ThemeMode
 import com.tvinstaller.ui.theme.statusPalette
 import com.tvinstaller.update.ManualCheck
@@ -75,6 +76,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     themeMode: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
+    hapticLevel: Int,
+    onHapticChange: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val palette = statusPalette()
@@ -198,55 +201,42 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 // 三档横向分段按钮：选中态 = 主色填充 + 反白文字
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { index, mode ->
-                        if (index > 0) Spacer(Modifier.width(8.dp))
-                        val selected = themeMode == mode
-                        val shape = RoundedCornerShape(10.dp)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .background(
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    },
-                                    shape = shape,
-                                )
-                                .then(
-                                    if (selected) {
-                                        Modifier
-                                    } else {
-                                        Modifier.border(
-                                            width = 1.dp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
-                                            shape = shape,
-                                        )
-                                    },
-                                )
-                                .clickable { onThemeChange(mode) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = when (mode) {
-                                    ThemeMode.LIGHT -> "浅色"
-                                    ThemeMode.DARK -> "深色"
-                                    ThemeMode.SYSTEM -> "跟随系统"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                            )
+                SegmentedRow(
+                    options = ThemeMode.entries.map { mode ->
+                        mode to when (mode) {
+                            ThemeMode.LIGHT -> "浅色"
+                            ThemeMode.DARK -> "深色"
+                            ThemeMode.SYSTEM -> "跟随系统"
                         }
-                    }
-                }
+                    },
+                    selected = themeMode,
+                    onSelect = onThemeChange,
+                )
+
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    text = "震动反馈",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(8.dp))
+                SegmentedRow(
+                    options = listOf(0 to "小", 1 to "中", 2 to "大"),
+                    selected = hapticLevel,
+                    onSelect = { lv ->
+                        onHapticChange(lv)
+                        // 选完立刻震一下，不用回遥控页才能试出手感差别
+                        Haptics.level = lv
+                        Haptics.tick()
+                    },
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "遥控按键与手势的震动强弱，只影响触感，不影响功能",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 Spacer(Modifier.height(22.dp))
                 Text(
@@ -358,6 +348,63 @@ private fun MenuItem(text: String, danger: Boolean = false, onClick: () -> Unit)
  * 单击不做任何事，长按弹「编辑 / 删除」。
  */
 @OptIn(ExperimentalFoundationApi::class)
+/**
+ * 通用三档分段选择：主题、震动力度都用它，保证两处视觉完全一致。
+ * options 是 (值, 文案) 列表；选中项主色填充 + 反白文字，未选中描边灰底。
+ */
+@Composable
+private fun <T> SegmentedRow(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, (value, label) ->
+            if (index > 0) Spacer(Modifier.width(8.dp))
+            val isSelected = value == selected
+            val shape = RoundedCornerShape(10.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .background(
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        shape = shape,
+                    )
+                    .then(
+                        if (isSelected) {
+                            Modifier
+                        } else {
+                            Modifier.border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
+                                shape = shape,
+                            )
+                        },
+                    )
+                    .clickable { onSelect(value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun DeviceRow(
     entry: IpEntry,

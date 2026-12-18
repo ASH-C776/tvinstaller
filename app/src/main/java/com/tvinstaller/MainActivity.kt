@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -32,6 +33,7 @@ import com.tvinstaller.ui.components.BottomNavBar
 import com.tvinstaller.ui.components.BottomNavBarHeight
 import com.tvinstaller.ui.components.NavItem
 import com.tvinstaller.ui.install.InstallSheet
+import com.tvinstaller.ui.remote.Haptics
 import com.tvinstaller.ui.remote.RemoteScreen
 import com.tvinstaller.ui.settings.SettingsScreen
 import com.tvinstaller.ui.theme.ThemeMode
@@ -84,6 +86,9 @@ class MainActivity : ComponentActivity() {
         })
         setContent {
             var themeMode by remember { mutableStateOf(ThemeMode.from(AppGraph.prefs.themeMode)) }
+            var hapticLevel by remember { mutableIntStateOf(AppGraph.prefs.hapticLevel) }
+            // 应用一启动就把震动档位交给 Haptics：不用等进遥控页才生效
+            LaunchedEffect(hapticLevel) { Haptics.level = hapticLevel }
             TVInstallerTheme(themeMode) {
                 // 遥控 = 常驻主页；设置是全屏页；安装是底部弹层
                 var screen by rememberSaveable { mutableStateOf(ScreenName.HOME) }
@@ -116,6 +121,11 @@ class MainActivity : ComponentActivity() {
                             onThemeChange = {
                                 themeMode = it
                                 AppGraph.prefs.themeMode = it.storageValue
+                            },
+                            hapticLevel = hapticLevel,
+                            onHapticChange = {
+                                hapticLevel = it
+                                AppGraph.prefs.hapticLevel = it
                             },
                         )
                     }

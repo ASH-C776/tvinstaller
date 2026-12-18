@@ -37,6 +37,16 @@ class Prefs(context: Context) {
             sp.edit().putString(KEY_THEME, value).apply()
         }
 
+    /**
+     * 震动反馈力度：0 = 小（默认，历史手感）、1 = 中、2 = 大。
+     * 只是把同一套振动幅值整体放大，见 [com.tvinstaller.ui.remote.Haptics]。
+     */
+    var hapticLevel: Int
+        get() = sp.getInt(KEY_HAPTIC, 0).coerceIn(0, 2)
+        set(value) {
+            sp.edit().putInt(KEY_HAPTIC, value.coerceIn(0, 2)).apply()
+        }
+
     fun getIps(): List<IpEntry> {
         val raw = sp.getString(KEY_IPS, null) ?: return emptyList()
         return try {
@@ -200,6 +210,7 @@ class Prefs(context: Context) {
     companion object {
         private const val KEY_IPS = "ip_list"
         private const val KEY_THEME = "theme_mode"
+private const val KEY_HAPTIC = "haptic_level"
         private const val KEY_RECENT = "recent_installs"
         private const val KEY_IME_TOKENS = "ime_tokens"
 

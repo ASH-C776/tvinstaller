@@ -181,7 +181,11 @@ fun RemoteScreen(
     var connectedNow by remember { mutableStateOf(connected) }
     LaunchedEffect(connected) { connectedNow = connected }
 
-    LaunchedEffect(Unit) { Haptics.init(context) }
+    LaunchedEffect(Unit) {
+        Haptics.init(context)
+        // 震动档位存在 Prefs 里，进页面时同步给 Haptics（设置页改完也会即时同步）
+        Haptics.level = AppGraph.prefs.hapticLevel
+    }
 
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     // 这条提示是不是错误：错误用红字，普通提示用中性字（原来两种都一个灰调，看不出严重性）

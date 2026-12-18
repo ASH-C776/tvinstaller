@@ -28,6 +28,24 @@ object Haptics {
 
     private var vibrator: Vibrator? = null
 
+    /**
+     * 力度档位：0 = 小（历史手感，默认）、1 = 中、2 = 大。
+     * 只放大振幅、不改时长——时长变了节奏感就散了，用户感知的「重」主要来自振幅。
+     */
+    @Volatile
+    var level: Int = 0
+        set(value) {
+            field = value.coerceIn(0, 2)
+        }
+
+    /** 振幅增益：小 1.0、中 1.22、大 1.45（中/大只是「比小大一点」，不做夸张档） */
+    private val gain: Float
+        get() = when (level) {
+            1 -> 1.22f
+            2 -> 1.45f
+            else -> 1f
+        }
+
     fun init(context: Context) {
         if (vibrator != null) return
         vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -42,9 +60,10 @@ object Haptics {
     private fun one(ms: Long, amplitude: Int) {
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
+        val amp = (amplitude * gain).toInt()
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createOneShot(ms, amplitude.coerceIn(1, 255)))
+                v.vibrate(VibrationEffect.createOneShot(ms, amp.coerceIn(1, 255)))
             } else {
                 @Suppress("DEPRECATION")
                 v.vibrate(ms)
@@ -55,9 +74,10 @@ object Haptics {
     private fun pattern(timings: LongArray, amplitudes: IntArray) {
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
+        val scaled = IntArray(amplitudes.size) { i -> (amplitudes[i] * gain).toInt().coerceIn(0, 255) }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+                v.vibrate(VibrationEffect.createWaveform(timings, scaled, -1))
             } else {
                 @Suppress("DEPRECATION")
                 v.vibrate(timings, -1)
