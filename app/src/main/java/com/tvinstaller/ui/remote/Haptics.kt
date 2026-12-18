@@ -56,9 +56,15 @@ object Haptics {
             field = value.coerceIn(0, 4)
         }
 
-    /** 振幅倍率：每档 +11.25%，0 档 1.0、2 档 1.225、4 档 1.45（上限 255 封顶） */
+    /**
+     * 振幅倍率：0 档 0.70 → 4 档 1.00，每档 +7.5%。
+     *
+     * 关键点：4 档必须等于「满量程 1.0」，不能往上冲。之前用 1.0→1.45 递增，
+     * 而基础振幅本来就在 210~255，乘完全被截到 255，五档实际一模一样 —— 这就是
+     * 「拖动条调了没反应」的原因。现在以最强为基准往回让，档位才有分辨力。
+     */
     private val gain: Float
-        get() = 1f + level * 0.1125f
+        get() = 0.70f + level * 0.075f
 
     fun init(context: Context) {
         appContext = context.applicationContext

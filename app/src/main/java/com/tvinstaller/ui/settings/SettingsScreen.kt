@@ -266,11 +266,6 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "遥控按键与手势的震动强弱，只影响触感，不影响功能",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
 
                 Spacer(Modifier.height(22.dp))
                 Text(
