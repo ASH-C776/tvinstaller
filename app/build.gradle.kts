@@ -7,7 +7,7 @@ plugins {
 }
 
 // 版本号三段数字，versionCode 用公式 major*10000 + minor*100 + patch（与客户端 parseVersionCode 一字不差）
-val appVersionName = "0.4.6"
+val appVersionName = "0.4.8"
 val appVersionCode = appVersionName
     .split(".")
     .map { it.toInt() }
@@ -22,6 +22,19 @@ val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
 }
+
+// 内置喵喵输入法包同步：构建前把电视端工程的最新 debug 包拷进 assets。
+// 之前靠手工拷贝，改完面板忘了再拷一次，手机上一点安装就把旧的白底版推回电视了。
+// file() 在模块脚本里是相对模块目录（app/），所以用 rootProject.file 往上跳一级
+val imeApkSrc = rootProject.file("../maomao-verify/ime/build/outputs/apk/debug/ime-debug.apk")
+val syncImeApk = tasks.register<Copy>("syncImeApk") {
+    description = "把电视端输入法最新构建拷进 assets"
+    onlyIf { imeApkSrc.exists() }
+    from(imeApkSrc)
+    into(file("src/main/assets"))
+    rename { "maomao-ime.apk" }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(syncImeApk) }
 
 android {
     namespace = "com.tvinstaller"

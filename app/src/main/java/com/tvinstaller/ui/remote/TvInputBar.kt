@@ -63,6 +63,8 @@ fun TvInputBar(
     text: String,
     onTextChange: (String) -> Unit,
     onTapWhenOffline: () -> Unit,
+    onTapWhenConnected: () -> Unit,
+    focusSignal: Int,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -107,6 +109,14 @@ fun TvInputBar(
         }
     }
 
+    // 上层确认完「电视那边确实是喵喵输入法」之后才让它要焦点
+    LaunchedEffect(focusSignal) {
+        if (focusSignal > 0 && connected) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -134,7 +144,7 @@ fun TvInputBar(
                     .weight(1f)
                     .then(
                         if (connected) Modifier
-                            .clickable { focus.requestFocus() }
+                            .clickable { onTapWhenConnected() }
                         else Modifier.clickable { onTapWhenOffline() },
                     ),
             ) {

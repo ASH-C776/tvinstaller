@@ -258,8 +258,13 @@ fun RemoteScreen(
         }
     }
 
-    // 打开电视输入：地址沿用当前电视；先确认电视上装了喵喵输入法，没装就先推安装
-    fun openImeInput() {
+    // 输入条每次确认完都自增一下，让 TvInputBar 去要焦点（检查完再弹手机键盘）
+    var imeFocusTick by remember { mutableStateOf(0) }
+
+    // 打开电视输入：**不管连着没连着**都先确认电视的默认输入法还是不是喵喵。
+    // 以前只在“未连接”时才查，于是配对好之后用遥控器把输入法切走，点输入框只是弹手机键盘，
+    // 根本没人去把电视切回来——这就是「遥控器切走之后手机切不回来」的原因。
+    fun prepareIme(focusAfter: Boolean) {
         val ip = imeIp
         if (ip == null) {
             toast("先在设置里添加电视 IP", isError = true)
@@ -270,13 +275,12 @@ fun RemoteScreen(
         pairError = null
         imeInstallError = null
         if (adbState != AdbState.Connected) {
-            // 连不上 ADB 就查不到安装情况，按老路子直接试连输入通道
+            // 连不上 ADB 就查不到安装情况：能弹键盘就先弹，链路交给它自己重连
             imeMissing = false
-            AppGraph.ime.connect(ip)
+            if (focusAfter) imeFocusTick++ else AppGraph.ime.connect(ip)
             return
         }
         imeChecking = true
-        toast("正在检查电视输入法…")
         scope.launch {
             try {
                 val presence = AppGraph.adb.withConnection { ImePack.probe(it) }
@@ -286,28 +290,40 @@ fun RemoteScreen(
                     return@launch
                 }
                 imeMissing = false
-                // 装了但不是电视当前的默认输入法（在电视上被切回了系统输入法）：先切回来。
-                // 探不到（probe 返回 null，ADB 抽风）时也按「不是默认」处理，切一次是幂等的。
+                // 探不到（probe 返回 null，ADB 抽风）时也按「不是默认」处理，setDefault 是幂等的
                 val isDefault = (presence as? ImePresence.Installed)?.isDefault == true
+                var switchedNow = false
                 if (!isDefault) {
+                    toast("正在把电视切回喵喵输入法…")
                     val switched = AppGraph.adb.withConnection { ImePack.setDefault(it) }
                     if (switched != true) {
                         toast("电视不让手机改默认输入法，请在电视设置里选喵喵输入法", isError = true)
                         Haptics.fail()
                         return@launch
                     }
+                    switchedNow = true
                     // 刚切过去，电视那边输入法进程和 47231 端口要过一会儿才起来
                     delay(400)
+                }
+                // 换过输入法就重建一条会话：旧的是绑在上一个输入法实例上的，写进去不会有人接
+                if (switchedNow) {
+                    AppGraph.ime.disconnect()
+                    delay(200)
                 }
                 val link = AppGraph.ime.ensureConnected(ip)
                 if (link is ImeLinkState.Failed) {
                     toast("电视上点一下输入框，再点这里", isError = true)
+                    return@launch
                 }
+                if (focusAfter) imeFocusTick++
             } finally {
                 imeChecking = false
             }
         }
     }
+
+    // 未连接时点输入条：连上就行，不抢焦点
+    fun openImeInput() = prepareIme(focusAfter = false)
 
     /** 把内置的喵喵输入法装到电视并设为默认，装完直接进配对 */
     fun installIme() {
@@ -760,6 +776,10 @@ fun RemoteScreen(
                             AppGraph.ime.sendText(it)
                         },
                         onTapWhenOffline = { openImeInput() },
+                        // 已连接也照样走一遍「查默认输入法 → 不是就切回 → 再弹键盘」：
+                        // 遥控器把输入法切走时，链路往往还连着，光弹键盘是切不回来的
+                        onTapWhenConnected = { prepareIme(focusAfter = true) },
+                        focusSignal = imeFocusTick,
                         onSend = {
                             // 回车 = 把这一格落定，再请求电视走到下一格。
                             // 不清空手机输入框：切框成功时电视会把新框内容 echo 回来，
