@@ -2,51 +2,66 @@ package com.tvinstaller.ui.remote
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 
 /**
- * 遥控手势的触觉反馈。
+ * 遥控手势的触觉反馈（整模块唯一入口）。
  *
- * Compose 的 HapticFeedbackType 只有两档强度，无法区分「单击确认」和「吸附锁定」，
- * 所以直接走 Vibrator，用 amplitude 分级。
+ * ── 三类语汇（按「用户理解发生了什么」分，不按控件分）──
+ *  A 掠过 step   点/滑过程中的最小一步：音量每格、方向解绑、连发每一发
+ *  B 确认 tick   点了一下、生效了：方向单击、OK、主页轻点、列表项
+ *  C 锁定 bump   到位/换向：方向吸附、音量起手与换向、静音、主页拖到阈值
+ *  D 模式 unlock 进入另一状态：长按进方向模式
+ *  E 结果        完成 / 关机 / 失败
  *
- * 强度分级（与设计稿一致）：
- *  - [tick]    12ms / 60   单击确认、单格方向、回死区
- *  - [step]    9ms / 55    音量拖动期间每格一次
- *  - [bump]    15ms / 110  方向吸附锁定、换方向
- *  - [unlock]  28ms / 170  进入方向模式
- *  - [arm]     20ms / 130  主页键拖到返回/菜单阈值
- *  - [done]    35ms / 150  截屏完成
- *  - [power]   45ms+30ms   关机键长按满、真正发出关机
- *  - [fail]    双短震       发送失败、未连接
+ * ── 两条物理事实（之前「有时有、有时没有」的真因）──
+ *  1. 马达起振要时间。低于 [MinPulseMs]≈16ms 的请求，线性马达根本转不起来，
+ *     系统照样记一条 played，但手上是空的 —— 之前把脉冲压到 8ms「更清脆」，
+ *     结果就是彻底没手感。这里所有脉冲都抬到 16ms 以上。
+ *  2. 同一次再调 vibrate 会取消上一记。间隔太短的请求会把前一记掐断，
+ *     所以用 [busyUntil] 做播放窗口：窗口内的弱请求直接丢，更强的可抢占。
  *
- * 连发期间不震动：每 120ms 震一次会让手麻木，反馈全部交给视觉。
+ * ── 触发原则 ──
+ *  震动在手势判定成立的那一刻立刻发出，不等网络。ADB 一次 keyEvent 要几十毫秒，
+ *  等「发送成功」再震等于把反馈交给网络，失败了就一点声音都没有。
+ *
+ * ── 力度 ──
+ *  5 档（0~4）只乘振幅倍率，不改时长与间隔，保证同一档内所有类别手感统一。
  */
 object Haptics {
 
+    /** 马达起振下限：短于这个时长的请求会被硬件吞掉，等于没震 */
+    private const val MinPulseMs = 16L
+
     private var vibrator: Vibrator? = null
 
-    /**
-     * 力度档位：0 = 小（历史手感，默认）、1 = 中、2 = 大。
-     * 只放大振幅、不改时长——时长变了节奏感就散了，用户感知的「重」主要来自振幅。
-     */
+    /** 应用级 Context：任何一个入口忘了 init，第一次调用时也能自愈 */
+    private var appContext: Context? = null
+
+    /** 上一记预计结束的时刻；期间到达的请求会被丢弃，避免二次 vibrate 掐断前一记 */
     @Volatile
-    var level: Int = 0
+    private var busyUntil: Long = 0L
+
+    /** 上一记的振幅：更强的请求允许抢占（弱的那记本来就快结束了），更弱的直接丢 */
+    @Volatile
+    private var busyAmp: Int = 0
+
+    /** 力度档位：0~4 共 5 档，0 最轻、4 最强，默认 2 */
+    @Volatile
+    var level: Int = 2
         set(value) {
-            field = value.coerceIn(0, 2)
+            field = value.coerceIn(0, 4)
         }
 
-    /** 振幅增益：小 1.0、中 1.22、大 1.45（中/大只是「比小大一点」，不做夸张档） */
+    /** 振幅倍率：每档 +11.25%，0 档 1.0、2 档 1.225、4 档 1.45（上限 255 封顶） */
     private val gain: Float
-        get() = when (level) {
-            1 -> 1.22f
-            2 -> 1.45f
-            else -> 1f
-        }
+        get() = 1f + level * 0.1125f
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         if (vibrator != null) return
         vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val manager = context.getSystemService(VibratorManager::class.java)
@@ -57,50 +72,116 @@ object Haptics {
         }
     }
 
+    /** 取振动器；没 init 过就用缓存的 Context 自愈一次，避免「静默的 null」 */
+    private fun device(): Vibrator? {
+        vibrator?.let { return it }
+        appContext?.let { init(it) }
+        return vibrator
+    }
+
+    /** 抢占播放窗口：拿到返回 true，被上一记占着返回 false；更强的一记可以打断正在播的弱记 */
+    private fun occupy(totalMs: Long, amp: Int): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now < busyUntil && amp <= busyAmp) return false
+        busyUntil = now + totalMs
+        busyAmp = amp
+        return true
+    }
+
     private fun one(ms: Long, amplitude: Int) {
-        val v = vibrator ?: return
+        val v = device() ?: return
         if (!v.hasVibrator()) return
-        val amp = (amplitude * gain).toInt()
+        val dur = ms.coerceAtLeast(MinPulseMs)
+        val amp = (amplitude * gain).toInt().coerceIn(1, 255)
+        if (!occupy(dur, amp)) return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createOneShot(ms, amp.coerceIn(1, 255)))
+                v.vibrate(VibrationEffect.createOneShot(dur, amp))
             } else {
                 @Suppress("DEPRECATION")
-                v.vibrate(ms)
+                v.vibrate(dur)
             }
         }
     }
 
+    /** timings/amplitudes 成对给出；每段脉冲都抬到 [MinPulseMs]，静默段保持原样 */
     private fun pattern(timings: LongArray, amplitudes: IntArray) {
-        val v = vibrator ?: return
+        val v = device() ?: return
         if (!v.hasVibrator()) return
-        val scaled = IntArray(amplitudes.size) { i -> (amplitudes[i] * gain).toInt().coerceIn(0, 255) }
+        val t = LongArray(timings.size) { i ->
+            if (amplitudes[i] <= 0) timings[i] else timings[i].coerceAtLeast(MinPulseMs)
+        }
+        val scaled = IntArray(amplitudes.size) { i ->
+            if (amplitudes[i] <= 0) 0 else (amplitudes[i] * gain).toInt().coerceIn(1, 255)
+        }
+        if (!occupy(t.sum(), scaled.maxOrNull() ?: 0)) return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createWaveform(timings, scaled, -1))
+                v.vibrate(VibrationEffect.createWaveform(t, scaled, -1))
             } else {
                 @Suppress("DEPRECATION")
-                v.vibrate(timings, -1)
+                v.vibrate(t, -1)
             }
         }
     }
 
-    fun tick() = one(12, 60)
+        /** 上一次「重记」（bump/tick/unlock/done/power）落下的时刻：轻记要让路，避免两记互相掐断 */
+    @Volatile
+    private var lastStrongAt: Long = 0L
 
-    /** 音量拖动：极轻一记，跟 150ms 的调音节奏走，长时间拖也不麻手 */
-    fun step() = one(9, 55)
+    /** 一次重记之后，[StrongHoldMs] 之内的轻记直接丢弃：同一次动作里只留一记清晰的，不叠成糊音 */
+    private const val StrongHoldMs = 130L
 
-    fun bump() = one(15, 110)
+    private fun markStrong() {
+        lastStrongAt = SystemClock.elapsedRealtime()
+    }
 
-    fun unlock() = one(28, 170)
+    /* ---------------- A 掠过 ---------------- */
 
-    fun arm() = one(20, 130)
+    /** 最小一步：音量每格、方向解绑、连发每一发 */
+    fun step() {
+        if (SystemClock.elapsedRealtime() - lastStrongAt < StrongHoldMs) return
+        one(20, 150)
+    }
 
-    fun done() = one(35, 150)
+    /** 「松开了 / 取消了」：两记很轻的点 */
+    fun cancel() = pattern(longArrayOf(0, 18, 50, 18), intArrayOf(0, 130, 0, 95))
 
-    /** 关机键长按满：重震一下再补一记短震，明确「已经发出去了」 */
-    fun power() = pattern(longArrayOf(0, 45, 55, 30), intArrayOf(0, 255, 0, 190))
+    /* ---------------- B 确认 ---------------- */
 
-    /** 双短震：失败专用，静默失败是最糟糕的体验 */
-    fun fail() = pattern(longArrayOf(0, 20, 60, 20), intArrayOf(0, 200, 0, 200))
+    /** 点了一下、生效了：方向单击、OK、按钮、主页轻点 */
+    fun tick() { markStrong(); one(26, 210) }
+
+    /* ---------------- C 锁定 ---------------- */
+
+    /** 吸附/切换到位：方向锁定、音量起手与换向、静音、主页拖到阈值 */
+    fun bump() { markStrong(); one(32, 255) }
+
+    /** 主页键拖到返回/菜单阈值，与方向锁定同一语汇 */
+    fun arm() = bump()
+
+    /* ---------------- D 模式 ---------------- */
+
+    /** 进入另一状态：长按进方向模式。「踏·踏」，间隔 45ms */
+    fun unlock() {
+        markStrong()
+        pattern(longArrayOf(0, 26, 45, 20), intArrayOf(0, 235, 0, 165))
+    }
+
+    /* ---------------- E 结果 ---------------- */
+
+    /** 完成：中一记 + 轻一记收尾（隔 45ms） */
+    fun done() {
+        markStrong()
+        pattern(longArrayOf(0, 24, 45, 20), intArrayOf(0, 200, 0, 130))
+    }
+
+    /** 关机键走满：全文最重的一记 */
+    fun power() { markStrong(); one(45, 255) }
+
+    /** 失败：两记等重硬击（隔 70ms） */
+    fun fail() {
+        markStrong()
+        pattern(longArrayOf(0, 24, 70, 24), intArrayOf(0, 255, 0, 255))
+    }
 }

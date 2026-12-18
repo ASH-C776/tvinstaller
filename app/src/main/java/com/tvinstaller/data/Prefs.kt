@@ -38,13 +38,31 @@ class Prefs(context: Context) {
         }
 
     /**
-     * 震动反馈力度：0 = 小（默认，历史手感）、1 = 中、2 = 大。
-     * 只是把同一套振动幅值整体放大，见 [com.tvinstaller.ui.remote.Haptics]。
+     * 震动反馈力度：0~4 共 5 档，0 最轻、4 最强，默认 2（相当于原来的「中」）。
+     * 只放大振动幅值，不改节奏，见 [com.tvinstaller.ui.remote.Haptics]。
+     *
+     * 旧版本是 0/1/2 三档，同一个 key 里可能残留 0~2 的旧值：读到时左移到新刻度
+     * （0→0、1→2、2→4），保证升级后手感不发生跳变。
      */
     var hapticLevel: Int
-        get() = sp.getInt(KEY_HAPTIC, 0).coerceIn(0, 2)
+        get() {
+            if (!sp.getBoolean(KEY_HAPTIC_V2, false)) {
+                // 尚未迁移：旧值 0~2 → 新刻度 0/2/4
+                val old = sp.getInt(KEY_HAPTIC, 1).coerceIn(0, 2)
+                val migrated = old * 2
+                sp.edit()
+                    .putInt(KEY_HAPTIC, migrated)
+                    .putBoolean(KEY_HAPTIC_V2, true)
+                    .apply()
+                return migrated
+            }
+            return sp.getInt(KEY_HAPTIC, 2).coerceIn(0, 4)
+        }
         set(value) {
-            sp.edit().putInt(KEY_HAPTIC, value.coerceIn(0, 2)).apply()
+            sp.edit()
+                .putInt(KEY_HAPTIC, value.coerceIn(0, 4))
+                .putBoolean(KEY_HAPTIC_V2, true)
+                .apply()
         }
 
     fun getIps(): List<IpEntry> {
@@ -211,6 +229,7 @@ class Prefs(context: Context) {
         private const val KEY_IPS = "ip_list"
         private const val KEY_THEME = "theme_mode"
 private const val KEY_HAPTIC = "haptic_level"
+private const val KEY_HAPTIC_V2 = "haptic_level_v2"
         private const val KEY_RECENT = "recent_installs"
         private const val KEY_IME_TOKENS = "ime_tokens"
 

@@ -69,6 +69,8 @@ class MainActivity : ComponentActivity() {
         // 导航栏本身透明后，部分 ROM 还会再压一层浅色「对比度遮罩」，在页面底色与手势条之间
         // 留出一条更白的横带。关掉遮罩，页面底色就能一直铺到屏幕最下沿（手势条仍由系统绘制）
         window.isNavigationBarContrastEnforced = false
+        // 震动器全局初始化：放在 Activity 起点，设置页试手感、任何入口的第一记才发得出去
+        Haptics.init(applicationContext)
         // 前台保活：回到前台立即探活一次（不等心跳周期），之后 5s 一次；掉线自动退避重连。
         // 退到后台即停，避免后台耗电与无意义重连。
         lifecycle.addObserver(object : LifecycleEventObserver {

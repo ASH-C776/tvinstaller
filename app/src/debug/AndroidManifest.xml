@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- 调试用触感探针：只在 debug 包里存在，release 包完全不带这个入口。
+             用途：在「没有输入注入权限、input tap 被拒」的机器上单独验证
+             「我们的代码 → 系统振动器」这一段通不通。 -->
+        <receiver
+            android:name=".HapticProbe"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tvinstaller.HAPTIC_PROBE" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

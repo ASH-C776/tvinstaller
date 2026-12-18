@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +64,7 @@ import com.tvinstaller.ui.theme.statusPalette
 import com.tvinstaller.update.ManualCheck
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * 设置页：
@@ -92,6 +94,9 @@ fun SettingsScreen(
     // 表单：null = 关闭；editing 为 null 表示新增，否则是编辑哪一条
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<IpEntry?>(null) }
+    // 震动档位拖动条的实时位置（0~4 连续）：拖动时只动这里，抬手才落档
+    var hapticDrag by remember { mutableFloatStateOf(hapticLevel.toFloat()) }
+    LaunchedEffect(hapticLevel) { hapticDrag = hapticLevel.toFloat() }
 
     fun refresh() {
         ips = AppGraph.prefs.getIps()
@@ -214,23 +219,52 @@ fun SettingsScreen(
                 )
 
                 Spacer(Modifier.height(24.dp))
-                Text(
-                    text = "震动反馈",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Spacer(Modifier.height(8.dp))
-                SegmentedRow(
-                    options = listOf(0 to "小", 1 to "中", 2 to "大"),
-                    selected = hapticLevel,
-                    onSelect = { lv ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "震动反馈",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "${hapticDrag.toInt() + 1} / 5",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                // 五档拖动条：拖动过程只预览位置，抬手才落档并震一下，用来当场比对手感
+                Slider(
+                    value = hapticDrag,
+                    onValueChange = { hapticDrag = it },
+                    onValueChangeFinished = {
+                        val lv = hapticDrag.roundToInt()
+                        hapticDrag = lv.toFloat()
                         onHapticChange(lv)
-                        // 选完立刻震一下，不用回遥控页才能试出手感差别
                         Haptics.level = lv
                         Haptics.tick()
                     },
+                    valueRange = 0f..4f,
+                    steps = 3,
                 )
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "最轻",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "最强",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = "遥控按键与手势的震动强弱，只影响触感，不影响功能",

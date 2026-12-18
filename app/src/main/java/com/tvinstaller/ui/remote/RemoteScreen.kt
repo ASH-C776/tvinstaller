@@ -414,6 +414,8 @@ fun RemoteScreen(
                     break
                 }
                 sent++
+                // 连发每发一次一记极轻的掠过：和实际发送严格同步，按住多久震多久
+                Haptics.step()
                 val interval = if (sent <= 2) 170L else 120L
                 val cost = SystemClock.elapsedRealtime() - t0
                 delay((interval - cost).coerceAtLeast(0L))
@@ -520,6 +522,7 @@ fun RemoteScreen(
                             val start = down.position
                             var locked = 0
                             var sawDir = false
+                            var previewed = false
 
                             val unlockJob = scope.launch {
                                 delay(350)
@@ -548,6 +551,13 @@ fun RemoteScreen(
                                     dragXs = (dx * 0.5f).coerceIn(-maxDragPx, maxDragPx)
                                     dragYs = (dy * 0.5f).coerceIn(-maxDragPx, maxDragPx)
 
+                                    // 越过「预判线」就先给一记极轻的反馈：方向环已经亮起、
+                                    // 用户认为「已经在按方向了」，不能等锁定到 26dp 才有声音
+                                    if (!previewed && dist > previewPx) {
+                                        previewed = true
+                                        Haptics.step()
+                                    }
+
                                     if (locked == 0) {
                                         if (dist > thresholdPx) {
                                             locked = dirOf(dx, dy)
@@ -562,14 +572,14 @@ fun RemoteScreen(
                                             stopRepeat()
                                             locked = 0
                                             lockedDir = 0
-                                            Haptics.tick()
+                                            Haptics.step()
                                         } else if (dist > thresholdPx * 1.15f) {
                                             val nd = dirOf(dx, dy)
                                             if (nd != locked) {
                                                 stopRepeat()
                                                 locked = nd
                                                 lockedDir = nd
-                                                Haptics.tick()
+                                                Haptics.bump()
                                                 startRepeat(nd)
                                             }
                                         }
@@ -615,7 +625,7 @@ fun RemoteScreen(
                                 delay(TapHoldMs)
                                 if (!fired) {
                                     abandoned = true
-                                    Haptics.unlock()
+                                    Haptics.cancel()
                                 }
                             }
                             try {
@@ -627,7 +637,9 @@ fun RemoteScreen(
                                     val dy = ch.position.y - start.y
 
                                     if (!fired) {
-                                        if (abs(dx) > thresholdPx && abs(dx) > abs(dy) * 1.5f) {
+                                        // 横向分量只要明显大于纵向就算横滑（原来要 1.5 倍，
+                                        // 稍带斜的拖动会整个落空——既不返回也不震，实测很常见的「没反应」）
+                                        if (abs(dx) > thresholdPx && abs(dx) > abs(dy) * 1.2f) {
                                             preview = if (dx > 0) 1 else -1
                                             homeArm = preview
                                             fired = true
@@ -636,6 +648,8 @@ fun RemoteScreen(
                                         } else if (abs(dx) > previewPx && abs(dx) > abs(dy)) {
                                             val p = if (dx > 0) 1 else -1
                                             if (p != preview) {
+                                                // 首次滑进「返回 / 菜单」待触发区：先给一记极轻的，别等 26dp
+                                                if (preview == 0) Haptics.step()
                                                 preview = p
                                                 homeArm = p
                                             }
@@ -1494,14 +1508,8 @@ private fun VolumeKey(
             sweep.animateTo(1f, animationSpec = tween(680, easing = LinearEasing))
         }
     }
-    // 拖动期间的节奏震动：每 150ms 一记轻震，跟调音节奏对齐，拖久了也不麻手
-    LaunchedEffect(dir) {
-        if (dir == 0) return@LaunchedEffect
-        while (true) {
-            Haptics.step()
-            delay(150)
-        }
-    }
+    // 拖动期间不再另起一条 150ms 的震动计时：音量每格都走 startRepeat，震动已经在
+    // 每一发按键上发出（和按键节奏严格对齐），这里再震一次会和它叠成两声
 
     // 整行热区：手指落在音量区的任何位置都能滑，不必精确点中方块
     Box(
@@ -1548,7 +1556,7 @@ private fun VolumeKey(
                                     d = nd
                                     dir = nd
                                     onRepeatStart(nd)
-                                    Haptics.tick()
+                                    Haptics.bump()
                                 }
                             }
                         }
