@@ -180,3 +180,24 @@ D:\Doubao\adb
 2. 配对码：手动输入一次（推荐，稳），还是想办法自动读
 3. `ime` 的 APK 内嵌进 TV 助手（+200KB 左右，离线可用）还是运行时从 Release 下载
 4. 电视面板那条要不要保留「切换」按钮（推荐保留）
+
+---
+
+## 12. 遥控器切回电视自带输入法（2026-12-18）
+
+**场景**：人手边没手机，但喵喵输入法接管了输入、又觉得不好用，想立刻退回电视原输入法去点按或用遥控器语音。
+
+**做法（电视端，`maomao-verify/ime`）**
+- 面板挂着时按**菜单键**（`KEYCODE_MENU`，另兼容 `KEYCODE_TV_CONTENTS_MENU`）→ 面板原地切成确认条「切回「搜狗输入法」？　取消 / 切换」，**不弹系统对话框**（输入法窗口是非聚焦窗口，弹窗会吞键，所以确认条直接画在面板里）。
+- 确认态按键：`←/→` 在取消/切换之间移，`OK` 执行，`菜单/返回` 撤销；其余键一律吞掉，不漏到电视上的应用。
+- 执行走 `InputMethodService.switchInputMethod(id)`（IME 自身可调，不需要 `WRITE_SECURE_SETTINGS`、不需要 ADB）；失败退到 `showInputMethodPicker()`。
+- 目标输入法来自 `InputMethodManager.getEnabledInputMethodList()` 里排除自己后的第一个，并用 `prefs["lastOtherIme"]` 记住上次选的那台，下次默认选它。
+- 切完 1.2s 回读 `Settings.Secure.DEFAULT_INPUT_METHOD`，若仍是自己就在面板右侧小字提示「没切成功，请到电视设置里选输入法」，不假装成功。
+- 面板右侧常态小字「菜单键 · 切换输入法」，是提示不是按钮（面板不可聚焦，给按钮也点不到）。
+
+**手机端（`adb` 仓库 `ime/ImePack.kt`）**
+- `otherImes(dadb)`：`ime list -s` 去掉自己那一行，得到电视上还有谁。
+- `restoreDefault(dadb)`：`ime enable` + `ime set <对方>`，以 `settings get secure default_input_method` 的实际值为准判定成功。
+- 不依赖「事先记住原值」——电视上现在启用着谁就问谁，所以早先被切走、没记录的情况也能退回去。
+
+**已知风险**：`MENU` 是普通键不是系统键，但仍有 ROM 会先把它交给前台应用的 options menu。若某台机器按菜单键没反应，兜底是电视「设置 → 系统 → 输入法」本身就能用遥控器改，或在手机端点一键切回。

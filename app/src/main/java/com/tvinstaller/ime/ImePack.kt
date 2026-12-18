@@ -41,7 +41,36 @@ object ImePack {
     }
 
     /**
-     * 只把默认输入法切成喵喵（已安装时用），不重装、不推包。
+     * 电视上除喵喵以外还启用着的输入法（`ime list -s` 出去掉自己那一行）。
+     * 用来做「切回系统输入法」——不需要提前记住原值，电视上现在装着谁就问谁。
+     */
+    suspend fun otherImes(dadb: Dadb): List<String> {
+        val out = runCatching { dadb.shell("ime list -s").output }.getOrNull() ?: return emptyList()
+        return out.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it.contains("/") && !it.startsWith(PKG) }
+            .distinct()
+            .toList()
+    }
+
+    /** 切回电视自带的输入法；没有别的输入法时返回 false（让界面去提示用户） */
+    suspend fun restoreDefault(dadb: Dadb): Boolean {
+        val target = otherImes(dadb).firstOrNull() ?: return false
+        repeat(3) {
+            runCatching { dadb.shell("ime enable $target") }
+            runCatching { dadb.shell("ime set $target") }
+            // 以系统里真正生效的值为准，别只看命令回声
+            if (currentIme(dadb) == target) return true
+            delay(600)
+        }
+        return currentIme(dadb) == target
+    }
+
+    private suspend fun currentIme(dadb: Dadb): String? =
+        runCatching { dadb.shell("settings get secure default_input_method").output }
+            .getOrNull()?.trim()
+
+    /** 只把默认输入法切成喵喵（已安装时用），不重装、不推包。
      * 成功返回 true。
      */
     suspend fun setDefault(dadb: Dadb): Boolean {
