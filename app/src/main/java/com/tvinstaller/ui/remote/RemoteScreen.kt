@@ -278,14 +278,26 @@ fun RemoteScreen(
         imeChecking = true
         scope.launch {
             val presence = AppGraph.adb.withConnection { ImePack.probe(it) }
-            imeChecking = false
             if (presence is ImePresence.Missing) {
+                imeChecking = false
                 imeMissing = true
                 showPair = true
-            } else {
-                imeMissing = false
-                AppGraph.ime.connect(ip)
+                return@launch
             }
+            imeMissing = false
+            // 装了但不是电视当前的默认输入法（可能刚在电视上被切回系统输入法）：
+            // 点输入框就顺手切回喵喵，不用让用户自己去设置里翻
+            if (presence is ImePresence.Installed && !presence.isDefault) {
+                val switched = AppGraph.adb.withConnection { ImePack.setDefault(it) }
+                if (switched != true) {
+                    imeChecking = false
+                    toast("电视不让手机改默认输入法，请在电视设置里选喵喵输入法", isError = true)
+                    Haptics.fail()
+                    return@launch
+                }
+            }
+            imeChecking = false
+            AppGraph.ime.connect(ip)
         }
     }
 
