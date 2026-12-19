@@ -202,19 +202,26 @@ D:\Doubao\adb
 
 **已知风险**：`MENU` 是普通键不是系统键，但仍有 ROM 会先把它交给前台应用的 options menu。若某台机器按菜单键没反应，兜底是电视「设置 → 系统 → 输入法」本身就能用遥控器改，或在手机端点一键切回。
 
-## 13. 面板底衬：以文字上缘为锚点的渐隐（2026-12-19）
+## 13. 面板：正常高度 + 上面两个圆角（2026-12-19 终版）
 
-面板总高 96dp → 180dp：底下 96dp 仍是内容行（文字、确认按钮位置完全不动），上面 84dp 是背景的虚高。
+面板就是一条内容行的正常高度 **96dp**，不再有上方 84dp 的虚高，也不是渐变、不是半透明。
 
-**锚点设计**
-
-- 锚点 = 文字上缘，位于面板高度 65% 处（84 + 48 - 15 ≈ 117dp / 180dp）。
-- 锚点处不透明度 **0.80**：字的上半截也有底衬，压到白底页面上白字依然读得清。
-- 锚点以上：0 → 0.80，用 smoothstep（`3t²-2t³`）。两端斜率都是 0，所以顶端不会出现"突然开始"的横线，锚点处也不会出现折角——过渡是圆润的。
-- 锚点以下：0.80 → 1.00，同样 smoothstep，最底一段是实底，绿点和基线永远落在不透明区。
-
-**为什么不用线性**：线性在 180dp 上，一半高度就 50% 不透明，中间会糊成一条灰雾带，顶端还留一道看得见的边；锚点式（上半段 0→0.8、下半段 0.8→1）能把"有底衬"这件事锁在文字附近，画面上部几乎不受影响。
+- **垂直居中**：文字到面板上沿、到电视下边框的距离相等（`root.setGravity(CENTER)`，内容行占满面板高度再居中）。实测文字墨迹中心 1006.5px，面板几何中心 1008.5px（1080p、240dpi）。
+- **只圆上面两个角**：`GradientDrawable#setCornerRadii` 传 `{r,r, r,r, 0,0, 0,0}`，半径 **24dp**（≈36px）。下沿贴屏幕边，不需要圆角 —— 跟安卓原生底部弹出框同一套做法。
+- **实底**：`panelBg()` 直接当填充色，没有 alpha。文字压在任何画面上都清楚，这也是去掉渐变的理由（渐变要在 180dp 高度上把"有底衬"锁在文字附近，代价是面板变高、顶端有淡边）。
+- **窗口底色必须透明**：`IME window` 自带底色会把两个圆角填成方的（还会露出比面板亮 7 个色阶的矩形边）。`softWin.getWindow().setBackgroundDrawable(ColorDrawable(TRANSPARENT))` 这行不能删。
 
 **配色**：素色深空灰，R=G=B 不带蓝调 —— 夜间 `#2A2A2A`、白天 `#F2F2F2`；确认按钮底 `#3A3A3A` / `#4E4E4E`，选中实底 `#4E4E4E`，正文 `#EDEDED`。
 
-**实现**：`GradientDrawable` 只做线性插值，所以把曲线采样成 21 个色标（0…100 每 5%）；`root.setGravity(BOTTOM)` + 顶部 84dp 透明占位 View 保证内容贴底。代码：`panelScrim() / scrimAlpha() / smoothstep() / withAlpha()`，常量 `SCRIM_ANCHOR=0.65f`、`SCRIM_PEAK=0.80f`。
+**代码入口**：`panelBackground()`（新，取代原来的 `panelScrim()/scrimAlpha()/smoothstep()/withAlpha()`，那几个已删）。
+
+## 13.1 发布纪律（务必遵守）
+
+**每次更新电视端安装包，必须同时把它装到手机上。** 手机助手内置的 `assets/maomao-ime.apk` 由 `:app:syncImeApk` 在 `preBuild` 自动同步，所以顺序固定为：
+
+1. `gradle -p D:\Doubao\maomao-verify :ime:assembleDebug`（出新的 IME 包）
+2. `adb -s 192.168.31.84:5555 install -r -d <ime-debug.apk>` + `ime enable` + `ime set`（电视端）
+3. `gradle -p D:\Doubao\adb :app:assembleDebug`（自动把新 IME 包塞进 assets）
+4. `adb -s 192.168.31.145:5555 install -r -d <app-debug.apk>`（手机端）
+
+漏掉第 3、4 步，手机上点「安装输入法」就会往电视装旧版 —— 这就是之前"电视界面又变回白白丑丑"的根因。
