@@ -7,14 +7,7 @@ import dadb.Dadb
 import kotlinx.coroutines.delay
 import java.io.File
 
-/** 电视上喵喵输入法的安装情况 */
-sealed interface ImePresence {
-    /** 没装（或者装了但被禁用，视为没装） */
-    data object Missing : ImePresence
-
-    /** 装了；isDefault 表示它是不是当前默认输入法 */
-    data class Installed(val isDefault: Boolean) : ImePresence
-}
+/** 电视上喵喵输入法的安装情况，见 ImePresence.kt */
 
 /**
  * 内置的「喵喵输入法」安装包：APK 直接打在助手 assets 里，
@@ -35,9 +28,29 @@ object ImePack {
         val listed = runCatching { dadb.shell("pm list packages $PKG").output }.getOrNull()
             ?: return null
         if (!listed.contains("package:$PKG")) return ImePresence.Missing
-        val current = runCatching { dadb.shell("settings get secure default_input_method").output }
-            .getOrNull().orEmpty().trim()
-        return ImePresence.Installed(isDefault = current.startsWith(PKG))
+        val current = currentImeId(dadb) ?: return null
+        val isDefault = current.startsWith(PKG)
+        return ImePresence.Installed(isDefault = isDefault, currentLabel = labelOf(current))
+    }
+
+    /** 电视此刻的默认输入法 id，例如 `com.sogou.inputmethod.iot/com.sogou.iot.SogouInputMethodService` */
+    private suspend fun currentImeId(dadb: Dadb): String? =
+        runCatching { dadb.shell("settings get secure default_input_method").output }
+            .getOrNull()?.trim()
+
+    /**
+     * 把输入法 id 翻成提示文案里能看的名字。
+     * 只为「电视现在用的是「XX」」这一句话服务，认不出来就统称「其他输入法」，不去猜。
+     */
+    fun labelOf(id: String): String = when {
+        id.isBlank() -> "其他输入法"
+        id.startsWith(PKG) -> "喵喵输入法"
+        id.startsWith("com.sogou") -> "搜狗输入法"
+        id.startsWith("com.baidu") -> "百度输入法"
+        id.startsWith("com.iflytek") -> "讯飞输入法"
+        id.startsWith("com.sohu") -> "搜狗输入法"
+        id.startsWith("com.google") -> "Google 输入法"
+        else -> "其他输入法"
     }
 
     /** 只把默认输入法切成喵喵（已安装时用），不重装、不推包。

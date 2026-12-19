@@ -98,10 +98,13 @@ import com.tvinstaller.AppGraph
 import com.tvinstaller.R
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.RemoteOps
+import com.tvinstaller.ime.ImeBarState
 import com.tvinstaller.ime.ImeInstallResult
 import com.tvinstaller.ime.ImePack
 import com.tvinstaller.ime.ImeLinkState
 import com.tvinstaller.ime.ImePresence
+import com.tvinstaller.ime.ImeStage
+import com.tvinstaller.ime.imeBarState
 import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.components.ConnectionStatusBar
 import com.tvinstaller.ui.theme.DarkKeyBrick
@@ -260,6 +263,30 @@ fun RemoteScreen(
 
     // 输入条每次确认完都自增一下，让 TvInputBar 去要焦点（检查完再弹手机键盘）
     var imeFocusTick by remember { mutableStateOf(0) }
+    // 电视上「装没装 / 是不是默认」的最近一次查询结果；按 ADB 会话缓存，别每次重绘都去 shell 里问
+    var imePresence by remember { mutableStateOf<ImePresence?>(null) }
+    var imeProbing by remember { mutableStateOf(false) }
+    val imeFieldMissing by AppGraph.ime.fieldMissing.collectAsState()
+
+    // ADB 会话变了就作废缓存（换了电视、断了又连上，结论都得重查）
+    LaunchedEffect(adbState, imeIp) {
+        imePresence = null
+        if (adbState == AdbState.Connected && imeIp != null && !imeProbing) {
+            imeProbing = true
+            imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
+            imeProbing = false
+        }
+    }
+
+    // 电视回了「没有聚焦的输入框」，说明状态变了：顺手再查一次默认输入法
+    LaunchedEffect(imeFieldMissing) {
+        if (imeFieldMissing && adbState == AdbState.Connected && !imeProbing) {
+            imeProbing = true
+            runCatching { AppGraph.adb.withConnection { ImePack.probe(it) } }
+                .getOrNull()?.let { imePresence = it }
+            imeProbing = false
+        }
+    }
 
     // 打开电视输入：**不管连着没连着**都先确认电视的默认输入法还是不是喵喵。
     // 以前只在“未连接”时才查，于是配对好之后用遥控器把输入法切走，点输入框只是弹手机键盘，
@@ -284,6 +311,7 @@ fun RemoteScreen(
         scope.launch {
             try {
                 val presence = AppGraph.adb.withConnection { ImePack.probe(it) }
+                imePresence = presence
                 if (presence is ImePresence.Missing) {
                     imeMissing = true
                     showPair = true
@@ -322,8 +350,41 @@ fun RemoteScreen(
         }
     }
 
-    // 未连接时点输入条：连上就行，不抢焦点
-    fun openImeInput() = prepareIme(focusAfter = false)
+    // 输入条显什么，完全由这五个信号推导（文案规则集中在 ime/ImeBarState.kt 里）
+    val imeBar = imeBarState(
+        hasIp = imeIp != null,
+        adbConnected = adbState == AdbState.Connected,
+        adbConnecting = adbState == AdbState.Connecting || adbState == AdbState.AwaitingAuth,
+        presence = imePresence,
+        probing = imeChecking || imeProbing,
+        installing = imeInstalling,
+        installStage = imeStage,
+        link = imeLink,
+        fieldMissing = imeFieldMissing,
+    )
+
+    // 点输入条：按阶段分派。能自己解决的自己解决，必须用户动手的说清楚去哪。
+    fun onImeBarTap() {
+        when (imeBar.stage) {
+            ImeStage.NoIp -> {
+                toast("先在设置里添加电视 IP", isError = true)
+                Haptics.fail()
+            }
+            ImeStage.NotInstalled -> {
+                imeMissing = true
+                showPair = true
+            }
+            ImeStage.Unpaired -> {
+                pairError = null
+                showPair = true
+            }
+            // 链路通但电视上没有输入框：别弹键盘（弹了也写不进去），直接告诉他先点电视那边
+            ImeStage.NoField -> toast("在电视上点一下输入框，再回来点这里")
+            ImeStage.Busy -> Unit
+            // 其余（不是默认 / ADB 掉线 / 重连中 / 就绪）都走同一条「查→切→连→要焦点」
+            else -> prepareIme(focusAfter = true)
+        }
+    }
 
     /** 把内置的喵喵输入法装到电视并设为默认，装完直接进配对 */
     fun installIme() {
@@ -344,12 +405,15 @@ fun RemoteScreen(
                     imeMissing = false
                     Haptics.tick()
                     toast("喵喵输入法已装好")
+                    // 装完状态变了：把「已安装且是默认」写进缓存，不然输入条还停在「还没装」
+                    imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
                     // 输入法刚起来，等它把 47231 端口开出来再连
                     delay(800)
                     AppGraph.ime.ensureConnected(ip)
                 }
                 // 装上了但电视不让 shell 改默认：留在安装层里给一句手动提示，别把人推去配对（那个码这时候看不到）
                 is ImeInstallResult.InstalledNotDefault -> {
+                    imePresence = ImePresence.Installed(isDefault = false, currentLabel = "")
                     imeInstallError = "${ImePack.MANUAL_TIP}，之后再点一次这里"
                 }
                 is ImeInstallResult.Failed -> imeInstallError = res.message
@@ -768,17 +832,15 @@ fun RemoteScreen(
                         .offset(y = with(density) { (barTopPx - contentTopWin).toDp() }),
                 ) {
                     TvInputBar(
-                        link = imeLink,
+                        state = imeBar,
                         text = imeText,
                         onTextChange = {
                             imeText = it
                             lastLocalEditMs = System.currentTimeMillis()
                             AppGraph.ime.sendText(it)
                         },
-                        onTapWhenOffline = { openImeInput() },
-                        // 已连接也照样走一遍「查默认输入法 → 不是就切回 → 再弹键盘」：
-                        // 遥控器把输入法切走时，链路往往还连着，光弹键盘是切不回来的
-                        onTapWhenConnected = { prepareIme(focusAfter = true) },
+                        // 点一下的分派全在 onImeBarTap 里：不是默认就切回、没装就引导装、没框就提示
+                        onTap = { onImeBarTap() },
                         focusSignal = imeFocusTick,
                         onSend = {
                             // 回车 = 把这一格落定，再请求电视走到下一格。

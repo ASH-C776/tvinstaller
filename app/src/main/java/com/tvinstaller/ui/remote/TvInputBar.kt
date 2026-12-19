@@ -3,7 +3,6 @@ package com.tvinstaller.ui.remote
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,12 +37,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.tvinstaller.ime.ImeLinkState
+import com.tvinstaller.ime.ImeBarState
+import com.tvinstaller.ime.ImeStage
 import com.tvinstaller.ui.theme.LocalIsDarkTheme
 import com.tvinstaller.ui.theme.statusPalette
 
@@ -53,43 +52,31 @@ val TvInputBarHeight = 46.dp
 /**
  * 电视文字输入条。
  *
- * - 未连接：整条可点，点了就去连（同一台电视的 47231 端口）
- * - 需要配对：整条可点，打开 6 位码弹层
- * - 已连接：点一下就展开手机键盘，边打边发到电视（覆盖式草稿），右侧按钮落定
+ * 显示什么完全由 [state] 决定（见 `ime/ImeBarState.kt`）：灰=没开始/无关，橙=点一下能解决，
+ * 红=得去别处动手，绿=能用。点一下统一回调 [onTap]，由上层按阶段决定是连、是切默认、
+ * 是弹配对还是弹键盘；要焦点只认 [focusSignal]。
  */
 @Composable
 fun TvInputBar(
-    link: ImeLinkState,
+    state: ImeBarState,
     text: String,
     onTextChange: (String) -> Unit,
-    onTapWhenOffline: () -> Unit,
-    onTapWhenConnected: () -> Unit,
+    onTap: () -> Unit,
     focusSignal: Int,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
     val palette = statusPalette()
-    val green = palette.green
-    val orange = palette.orange
-    val red = palette.red
-    val gray = palette.gray
 
-    val connected = link is ImeLinkState.Connected
-    val dotColor: Color = when (link) {
-        is ImeLinkState.Connected -> green
-        ImeLinkState.Connecting -> orange
-        ImeLinkState.NeedPair -> orange
-        is ImeLinkState.Failed -> red
-        ImeLinkState.Idle -> gray
+    val dotColor: Color = when (state.stage) {
+        ImeStage.Ready -> palette.green
+        ImeStage.NoField -> palette.gray
+        ImeStage.NoIp -> palette.gray
+        ImeStage.AdbDown, ImeStage.NotInstalled -> palette.red
+        ImeStage.NotDefault, ImeStage.Unpaired, ImeStage.Reconnecting, ImeStage.Busy -> palette.orange
     }
-    val hint = when (link) {
-        is ImeLinkState.Connected -> "在电视上打字"
-        ImeLinkState.Connecting -> "正在连接电视输入…"
-        ImeLinkState.NeedPair -> "点击输入 6 位配对码"
-        is ImeLinkState.Failed -> link.reason
-        ImeLinkState.Idle -> "点击启用电视文字输入"
-    }
+    val showPlaceholder = text.isEmpty() && !state.stage.canType
 
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -102,16 +89,16 @@ fun TvInputBar(
     }
 
     // 断线时清掉焦点，避免键盘还挂着
-    LaunchedEffect(connected) {
-        if (!connected) {
+    LaunchedEffect(state.stage) {
+        if (!state.stage.canType) {
             focused = false
             keyboard?.hide()
         }
     }
 
-    // 上层确认完「电视那边确实是喵喵输入法」之后才让它要焦点
+    // 上层确认完「电视那边确实是喵喵输入法、链路能用」之后才让它要焦点
     LaunchedEffect(focusSignal) {
-        if (focusSignal > 0 && connected) {
+        if (focusSignal > 0 && state.stage.canType) {
             focus.requestFocus()
             keyboard?.show()
         }
@@ -142,16 +129,12 @@ fun TvInputBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .then(
-                        if (connected) Modifier
-                            .clickable { onTapWhenConnected() }
-                        else Modifier.clickable { onTapWhenOffline() },
-                    ),
+                    .clickable { onTap() },
             ) {
-                if (connected) {
+                if (state.stage.canType) {
                     if (text.isEmpty() && !focused) {
                         Text(
-                            text = hint,
+                            text = state.text,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -177,16 +160,17 @@ fun TvInputBar(
                     )
                 } else {
                     Text(
-                        text = hint,
+                        text = state.text,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                     )
                 }
             }
 
             Spacer(Modifier.width(6.dp))
             EnterButton(
-                enabled = connected && text.isNotEmpty(),
+                enabled = state.stage.canType && text.isNotEmpty(),
                 onClick = {
                     onSend()
                     keyboard?.hide()
@@ -249,4 +233,10 @@ private fun EnterButton(enabled: Boolean, onClick: () -> Unit) {
             )
         }
     }
+}
+
+/** 占位：某些布局里需要一条空的输入条高度 */
+@Composable
+fun TvInputBarSpacer(modifier: Modifier = Modifier) {
+    Spacer(modifier.heightIn(min = TvInputBarHeight))
 }

@@ -61,6 +61,14 @@ class TvInputClient(private val prefs: Prefs) {
     private val _state = MutableStateFlow<ImeLinkState>(ImeLinkState.Idle)
     val state: StateFlow<ImeLinkState> = _state.asStateFlow()
 
+    /**
+     * 电视上有没有正在编辑的输入框。
+     * 电视端在写不进去的时候会回 {"t":"err","r":"no-field"}，以前只在 toast 里闪一下就没了，
+     * 现在留成状态给输入条用：链路通但没框，和「链路断了」是两回事。
+     */
+    private val _fieldMissing = MutableStateFlow(false)
+    val fieldMissing: StateFlow<Boolean> = _fieldMissing.asStateFlow()
+
     private var job: Job? = null
     private var socket: Socket? = null
     private var writer: BufferedWriter? = null
@@ -148,6 +156,7 @@ class TvInputClient(private val prefs: Prefs) {
         reconnectJob?.cancel()
         reconnectJob = null
         closeSocket()
+        _fieldMissing.value = false
         job = scope.launch { runSession(ip, code, gen) }
     }
 
@@ -202,6 +211,7 @@ class TvInputClient(private val prefs: Prefs) {
         heartbeatJob?.cancel()
         textJob?.cancel()
         closeSocket()
+        _fieldMissing.value = false
         _state.value = ImeLinkState.Idle
     }
 
@@ -260,10 +270,12 @@ class TvInputClient(private val prefs: Prefs) {
                 when (o.optString("t")) {
                     "echo" -> {
                         val s = o.optString("s")
+                        _fieldMissing.value = false
                         mainHandler.post { onEcho?.invoke(s) }
                     }
                     "err" -> {
                         val r = o.optString("r")
+                        if (r == "no-field") _fieldMissing.value = true
                         val tip = when (r) {
                             "no-field" -> "电视上没有正在编辑的输入框"
                             "field-reject" -> "这个输入框不接受外部写入"
