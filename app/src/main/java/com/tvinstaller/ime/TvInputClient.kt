@@ -23,7 +23,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 
-/** 与电视端「喵喵输入法 TV」的连接状态 */
+/** 与电视端「卡喵输入法 TV」的连接状态 */
 sealed class ImeLinkState {
     /** 还没尝试连接 */
     data object Idle : ImeLinkState()
@@ -162,7 +162,7 @@ class TvInputClient(private val prefs: Prefs) {
 
     /**
      * 连上，等它落定（最多 attempts 轮）。给「点输入框」这种一次性动作使用：
-     * 刚从系统输入法切回喵喵时，电视那边输入法进程/端口要过一会儿才起来，
+     * 刚从系统输入法切回卡喵时，电视那边输入法进程/端口要过一会儿才起来，
      * 一刀切的单次 connect 会立刻失败。
      */
     suspend fun ensureConnected(ip: String, attempts: Int = 3): ImeLinkState {

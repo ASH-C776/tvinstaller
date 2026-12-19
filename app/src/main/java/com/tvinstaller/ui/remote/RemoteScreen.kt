@@ -215,7 +215,7 @@ fun RemoteScreen(
     var imeText by rememberSaveable { mutableStateOf("") }
     var showPair by rememberSaveable { mutableStateOf(false) }
     var pairError by remember { mutableStateOf<String?>(null) }
-    // 电视上没装喵喵输入法时，配对层先变成"安装引导"
+    // 电视上没装卡喵输入法时，配对层先变成"安装引导"
     var imeMissing by remember { mutableStateOf(false) }
     var imeInstalling by remember { mutableStateOf(false) }
     var imeStage by remember { mutableStateOf("") }
@@ -288,7 +288,7 @@ fun RemoteScreen(
         }
     }
 
-    // 打开电视输入：**不管连着没连着**都先确认电视的默认输入法还是不是喵喵。
+    // 打开电视输入：**不管连着没连着**都先确认电视的默认输入法还是不是卡喵。
     // 以前只在“未连接”时才查，于是配对好之后用遥控器把输入法切走，点输入框只是弹手机键盘，
     // 根本没人去把电视切回来——这就是「遥控器切走之后手机切不回来」的原因。
     fun prepareIme(focusAfter: Boolean) {
@@ -322,10 +322,10 @@ fun RemoteScreen(
                 val isDefault = (presence as? ImePresence.Installed)?.isDefault == true
                 var switchedNow = false
                 if (!isDefault) {
-                    toast("正在把电视切回喵喵输入法…")
+                    toast("正在把电视切回卡喵输入法…")
                     val switched = AppGraph.adb.withConnection { ImePack.setDefault(it) }
                     if (switched != true) {
-                        toast("电视不让手机改默认输入法，请在电视设置里选喵喵输入法", isError = true)
+                        toast("电视不让手机改默认输入法，请在电视设置里选卡喵输入法", isError = true)
                         Haptics.fail()
                         return@launch
                     }
@@ -386,7 +386,7 @@ fun RemoteScreen(
         }
     }
 
-    /** 把内置的喵喵输入法装到电视并设为默认，装完直接进配对 */
+    /** 把内置的卡喵输入法装到电视并设为默认，装完直接进配对 */
     fun installIme() {
         val ip = imeIp ?: return
         if (imeInstalling) return
@@ -404,7 +404,7 @@ fun RemoteScreen(
                 is ImeInstallResult.Ok -> {
                     imeMissing = false
                     Haptics.tick()
-                    toast("喵喵输入法已装好")
+                    toast("卡喵输入法已装好")
                     // 装完状态变了：把「已安装且是默认」写进缓存，不然输入条还停在「还没装」
                     imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
                     // 输入法刚起来，等它把 47231 端口开出来再连
@@ -2159,7 +2159,7 @@ private fun RemoteHelpSheet(onDismiss: () -> Unit) {
             HelpItem("方向区（OK 四周）", "在 OK 周围按住或滑动即发对应方向键，按住不动会连续走，松手停。")
             HelpItem("OK 键", "0.4 秒内抬手 = 确认；按住超过 0.4 秒算犹豫，抬手不发。")
             HelpItem("主页键", "点一下回主页（同样 0.4 秒内抬手才生效）；向左滑 = 返回，向右滑 = 菜单。")
-            HelpItem("文字输入", "顶部跨屏输入功能，需要电视端安装喵喵输入法并跟手机配对；安装方法：点右下角安装入口。")
+            HelpItem("文字输入", "顶部跨屏输入功能，需要电视端安装卡喵输入法并跟手机配对；安装方法：点右下角安装入口。")
         }
     }
 }

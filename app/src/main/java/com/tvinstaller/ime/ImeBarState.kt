@@ -15,7 +15,7 @@ enum class ImeStage {
     /** ADB 连不上（没开机 / 不在同一 Wi-Fi / 刚断线） */
     AdbDown,
 
-    /** 电视上没装喵喵输入法 */
+    /** 电视上没装卡喵输入法 */
     NotInstalled,
 
     /** 装了，但电视当前默认输入法不是它 */
@@ -64,7 +64,7 @@ fun imeBarState(
     fieldMissing: Boolean,
 ): ImeBarState {
     // 动作优先：正在装/正在查的时候，别让用户看到「连不到」这种结论
-    if (installing) return ImeBarState(ImeStage.Busy, installStage.ifBlank { "正在安装喵喵输入法…" })
+    if (installing) return ImeBarState(ImeStage.Busy, installStage.ifBlank { "正在安装卡喵输入法…" })
     if (probing) return ImeBarState(ImeStage.Busy, "正在检查电视输入法…")
 
     if (!hasIp) return ImeBarState(ImeStage.NoIp, "先在设置里添加电视 IP")
@@ -74,10 +74,10 @@ fun imeBarState(
     }
 
     when (presence) {
-        ImePresence.Missing -> return ImeBarState(ImeStage.NotInstalled, "电视上还没装喵喵输入法")
+        ImePresence.Missing -> return ImeBarState(ImeStage.NotInstalled, "电视上还没装卡喵输入法")
         is ImePresence.Installed -> if (!presence.isDefault) {
             val who = presence.currentLabel.ifBlank { "其他输入法" }
-            return ImeBarState(ImeStage.NotDefault, "电视现在用的是「$who」· 点一下切回喵喵")
+            return ImeBarState(ImeStage.NotDefault, "电视现在用的是「$who」· 点一下切回卡喵")
         }
         // 查不到就别下结论：宁可说不知道，也别误报成「不是默认」
         null -> return ImeBarState(ImeStage.Reconnecting, "暂时读不到电视输入法状态 · 点一下重试")

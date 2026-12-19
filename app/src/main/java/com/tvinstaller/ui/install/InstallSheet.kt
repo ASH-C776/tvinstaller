@@ -100,7 +100,7 @@ fun InstallSheet(onDismiss: () -> Unit) {
     var pendingSignatureConflict by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(AppGraph.prefs.getRecentInstalls()) }
 
-    // ---- 内置的喵喵输入法：检查 / 安装 ----
+    // ---- 内置的卡喵输入法：检查 / 安装 ----
     var imePresence by remember { mutableStateOf<ImePresence?>(null) }
     var imeProbing by remember { mutableStateOf(false) }
     var imeBusy by remember { mutableStateOf(false) }
@@ -158,7 +158,7 @@ fun InstallSheet(onDismiss: () -> Unit) {
                 is ImeInstallResult.Ok -> {
                     imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
                     imeTipOk = true
-                    imeTip = "喵喵输入法已装好并设为默认"
+                    imeTip = "卡喵输入法已装好并设为默认"
                 }
                 is ImeInstallResult.InstalledNotDefault -> {
                     imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
@@ -302,7 +302,7 @@ fun InstallSheet(onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(4.dp))
 
-            // 内置喵喵输入法：不用选文件，一键装到电视并设为默认
+            // 内置卡喵输入法：不用选文件，一键装到电视并设为默认
             val imeInstalled = imePresence is ImePresence.Installed
             val imeTone = when {
                 imeBusy -> "正在安装…"
@@ -337,7 +337,7 @@ fun InstallSheet(onDismiss: () -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (imeInstalled) "喵喵输入法（电视端）" else "安装喵喵输入法到电视",
+                            text = if (imeInstalled) "卡喵输入法（电视端）" else "安装卡喵输入法到电视",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )

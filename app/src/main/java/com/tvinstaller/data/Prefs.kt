@@ -138,7 +138,7 @@ class Prefs(context: Context) {
         save(getIps().map { it.copy(isDefault = it.ip == ip && it.port == port) })
     }
 
-    /* ---------------- 电视输入法（喵喵输入法 TV）配对令牌 ---------------- */
+    /* ---------------- 电视输入法（卡喵输入法 TV）配对令牌 ---------------- */
 
     /** 取某台电视的输入法令牌；没配对过返回 null */
     fun getImeToken(ip: String): String? = getImeTokens()[ip]

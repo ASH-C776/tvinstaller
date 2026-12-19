@@ -7,10 +7,10 @@ import dadb.Dadb
 import kotlinx.coroutines.delay
 import java.io.File
 
-/** 电视上喵喵输入法的安装情况，见 ImePresence.kt */
+/** 电视上卡喵输入法的安装情况，见 ImePresence.kt */
 
 /**
- * 内置的「喵喵输入法」安装包：APK 直接打在助手 assets 里，
+ * 内置的「卡喵输入法」安装包：APK 直接打在助手 assets 里，
  * 用户点一下就能装到电视并设为默认，不用自己去电视里翻文件。
  *
  * 注意：assets 里的 apk 是构建时拷进来的快照，输入法改版后要重新拷贝一次。
@@ -21,7 +21,7 @@ object ImePack {
     const val ASSET = "maomao-ime.apk"
 
     /** 装了但没启用/不是默认时，用户点一下要给出的提示（电视 ROM 限制 shell 改默认时才用得上） */
-    const val MANUAL_TIP = "请到电视设置选喵喵输入法"
+    const val MANUAL_TIP = "请到电视设置选卡喵输入法"
 
     /** 查电视上有没有装、是不是默认。连接异常时返回 null（当作没查成功） */
     suspend fun probe(dadb: Dadb): ImePresence? {
@@ -44,7 +44,7 @@ object ImePack {
      */
     fun labelOf(id: String): String = when {
         id.isBlank() -> "其他输入法"
-        id.startsWith(PKG) -> "喵喵输入法"
+        id.startsWith(PKG) -> "卡喵输入法"
         id.startsWith("com.sogou") -> "搜狗输入法"
         id.startsWith("com.baidu") -> "百度输入法"
         id.startsWith("com.iflytek") -> "讯飞输入法"
@@ -53,7 +53,7 @@ object ImePack {
         else -> "其他输入法"
     }
 
-    /** 只把默认输入法切成喵喵（已安装时用），不重装、不推包。
+    /** 只把默认输入法切成卡喵（已安装时用），不重装、不推包。
      * 成功返回 true。
      */
     suspend fun setDefault(dadb: Dadb): Boolean {
@@ -87,14 +87,14 @@ object ImePack {
             }
         }.isSuccess
         if (!copied || apk.length() < 1024) {
-            return ImeInstallResult.Failed("内置安装包读取失败，请重新安装 TV 助手")
+            return ImeInstallResult.Failed("内置安装包读取失败，请重新安装卡喵TV助手")
         }
 
-        onStage("正在安装喵喵输入法…")
+        onStage("正在安装卡喵输入法…")
         when (val outcome = Installer.install(dadb, apk, PKG, onStage)) {
             is InstallOutcome.Success -> Unit
             is InstallOutcome.SignatureConflict -> {
-                return ImeInstallResult.Failed("电视上已有不同签名的喵喵输入法，请先在电视上卸载它")
+                return ImeInstallResult.Failed("电视上已有不同签名的卡喵输入法，请先在电视上卸载它")
             }
             is InstallOutcome.Failure -> return ImeInstallResult.Failed(outcome.message)
         }

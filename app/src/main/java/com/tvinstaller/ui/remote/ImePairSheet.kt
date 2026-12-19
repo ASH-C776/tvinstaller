@@ -46,7 +46,7 @@ import com.tvinstaller.ui.components.AppSheet
  * 所以这里只把电视面板上显示的 6 位码敲进来，一次配对以后自动记令牌。
  * 高度刻意压住：标题一行 + 一排格子，键盘弹起时也不会被挡。
  *
- * 电视上没装喵喵输入法时，这个弹层换成安装引导：先装（内置 apk，一键装并设为默认），
+ * 电视上没装卡喵输入法时，这个弹层换成安装引导：先装（内置 apk，一键装并设为默认），
  * 装完才有配对码可看，所以顺序上必须挡在输码之前。
  */
 @Composable
@@ -130,14 +130,14 @@ private fun ImeInstallPrompt(
     onDismiss: () -> Unit,
 ) {
     Text(
-        text = "电视上还没装喵喵输入法",
+        text = "电视上还没装卡喵输入法",
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
     )
     Spacer(Modifier.height(4.dp))
     Text(
-        text = "手机打字要上屏，得靠电视里的「喵喵输入法」。装好并设为默认后，电视面板上才会显示配对码。",
+        text = "手机打字要上屏，得靠电视里的「卡喵输入法」。装好并设为默认后，电视面板上才会显示配对码。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

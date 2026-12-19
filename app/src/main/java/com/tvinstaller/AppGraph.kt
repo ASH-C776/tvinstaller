@@ -18,7 +18,7 @@ object AppGraph {
         private set
     lateinit var update: UpdateManager
         private set
-    /** 电视输入法（喵喵输入法 TV）通道 */
+    /** 电视输入法（卡喵输入法 TV）通道 */
     lateinit var ime: TvInputClient
         private set
 

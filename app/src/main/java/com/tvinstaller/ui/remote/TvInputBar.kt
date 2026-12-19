@@ -96,7 +96,7 @@ fun TvInputBar(
         }
     }
 
-    // 上层确认完「电视那边确实是喵喵输入法、链路能用」之后才让它要焦点
+    // 上层确认完「电视那边确实是卡喵输入法、链路能用」之后才让它要焦点
     LaunchedEffect(focusSignal) {
         if (focusSignal > 0 && state.stage.canType) {
             focus.requestFocus()
