@@ -31,8 +31,13 @@ sealed class ImeLinkState {
     /** 正在连 */
     data object Connecting : ImeLinkState()
 
-    /** 端口通了，但这台手机还没配过对（电视面板上有 6 位码） */
-    data object NeedPair : ImeLinkState()
+    /**
+     * 端口通了，但这台手机还没配过对（电视面板上有 6 位码）。
+     * @param boundElsewhere 电视那边其实已经绑过某台手机（令牌对不上，不是"没配对"）。
+     *   这两种情况对用户是两件事：前者就是第一次配，后者是「令牌丢了/被别的手机顶了」，
+     *   电视面板会把配对码**临时亮出来**，让这台手机重新认一次。
+     */
+    data class NeedPair(val boundElsewhere: Boolean = false) : ImeLinkState()
 
     /** 已连上，可以打字 */
     data class Connected(val ip: String) : ImeLinkState()
@@ -255,9 +260,12 @@ class TvInputClient(private val prefs: Prefs) {
                     }
                 }
                 else -> {
-                    // 码不对，或本地令牌已失效：清掉残牌，等用户重新输码
+                    // 码不对，或本地令牌已失效：清掉残牌，等用户重新输码。
+                    // 电视那边 bound=true 表示它已经绑过手机（是"令牌对不上"，不是"第一次配"），
+                    // 它会因为这次失败把配对码临时亮在面板上，这里只负责把提示语说准。
+                    val boundElsewhere = o.optBoolean("bound", false)
                     prefs.clearImeToken(ip)
-                    _state.value = ImeLinkState.NeedPair
+                    _state.value = ImeLinkState.NeedPair(boundElsewhere)
                     closeSocket()
                     return
                 }

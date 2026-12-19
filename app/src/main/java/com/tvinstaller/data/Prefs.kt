@@ -140,18 +140,33 @@ class Prefs(context: Context) {
 
     /* ---------------- 电视输入法（卡喵输入法 TV）配对令牌 ---------------- */
 
-    /** 取某台电视的输入法令牌；没配对过返回 null */
-    fun getImeToken(ip: String): String? = getImeTokens()[ip]
+    /**
+     * 取某台电视的输入法令牌；没配对过返回 null。
+     *
+     * 令牌以前**只按 IP 字符串**存，IP 一变（路由重启 DHCP 换址、电视换网、用户用另一条 IP
+     * 重新添加过这台电视）就等于「另一台电视」，于是 hello 带空 token 出去，电视回 bad-code，
+     * 手机显示「未配对」，而电视因为已经绑过手机只显示「已绑定手机」——两边对不上，谁也配不上。
+     * 现在按 IP 存一份，同时留一份「最后一次配对成功的令牌」兜底：本机只有一台电视，
+     * 换 IP 也还是那台，先把 last 令牌拿出来试，对上了就顺手迁到新 IP 名下。
+     */
+    fun getImeToken(ip: String): String? =
+        getImeTokens()[ip] ?: sp.getString(KEY_IME_TOKEN_LAST, null)
 
     fun setImeToken(ip: String, token: String) {
         val m = getImeTokens().toMutableMap()
         m[ip] = token
         saveImeTokens(m)
+        sp.edit().putString(KEY_IME_TOKEN_LAST, token).putString(KEY_IME_TOKEN_LAST_IP, ip).apply()
     }
 
     fun clearImeToken(ip: String) {
         val m = getImeTokens().toMutableMap()
-        if (m.remove(ip) != null) saveImeTokens(m)
+        val removed = m.remove(ip)
+        if (removed != null) saveImeTokens(m)
+        // 兜底那份也一起失效，否则清了等于没清（getImeToken 又会从 last 里捞回来）
+        if (removed == null || removed == sp.getString(KEY_IME_TOKEN_LAST, null)) {
+            sp.edit().remove(KEY_IME_TOKEN_LAST).remove(KEY_IME_TOKEN_LAST_IP).apply()
+        }
     }
 
     private fun getImeTokens(): Map<String, String> {
@@ -232,6 +247,8 @@ private const val KEY_HAPTIC = "haptic_level"
 private const val KEY_HAPTIC_V2 = "haptic_level_v2"
         private const val KEY_RECENT = "recent_installs"
         private const val KEY_IME_TOKENS = "ime_tokens"
+    private const val KEY_IME_TOKEN_LAST = "ime_token_last"
+    private const val KEY_IME_TOKEN_LAST_IP = "ime_token_last_ip"
 
         // 已废弃的旧键位（仅用于一次性清理）
         private const val LEGACY_CACHED_APPS = "cached_apps"

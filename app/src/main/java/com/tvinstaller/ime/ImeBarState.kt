@@ -84,7 +84,14 @@ fun imeBarState(
     }
 
     return when (link) {
-        is ImeLinkState.NeedPair -> ImeBarState(ImeStage.Unpaired, "需要配对 · 电视面板上有 6 位码")
+        is ImeLinkState.NeedPair ->
+            if (link.boundElsewhere) {
+                // 电视已经绑着某台手机：不是"第一次配"，是这台手机的令牌丢了/被顶了。
+                // 电视端在收到这次失败后会临时把配对码亮出来，所以提示要指向"看面板"
+                ImeBarState(ImeStage.Unpaired, "电视没认出这台手机 · 面板上已显示配对码")
+            } else {
+                ImeBarState(ImeStage.Unpaired, "需要配对 · 电视面板上有 6 位码")
+            }
         ImeLinkState.Connecting -> ImeBarState(ImeStage.Reconnecting, "正在连接电视输入…")
         is ImeLinkState.Failed -> ImeBarState(ImeStage.Reconnecting, "电视输入断开 · 正在重连…")
         is ImeLinkState.Connected ->

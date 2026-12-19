@@ -225,3 +225,31 @@ D:\Doubao\adb
 4. `adb -s 192.168.31.145:5555 install -r -d <app-debug.apk>`（手机端）
 
 漏掉第 3、4 步，手机上点「安装输入法」就会往电视装旧版 —— 这就是之前"电视界面又变回白白丑丑"的根因。
+## 14. 配对：所有可能卡住的情况与现在的处理（2026-12-19）
+
+配对协议只有一条：手机 `hello{token|code}` → 电视对得上就回 `ok{token}`，对不上回 `err{bad-code,bound}`。
+「显示未配对」这件事，代码层面只有三种来源：**hello 被拒**、**连接根本没到电视**、**状态机把别的失败画成了未配对**。
+
+### 14.1 逐条列清（现在的行为）
+
+| # | 情况 | 代码表现 | 现在的处理 |
+|---|---|---|---|
+| 1 | 第一次用，还没输过码 | `NeedPair(boundElsewhere=false)` | 面板显示「配对码 123456」，手机弹配对层，输一次即可 |
+| 2 | 电视换过 IP（DHCP 换址），手机按新 IP 查不到令牌 | 以前：hello 带空 token → 被拒 → 死锁；现在：`getImeToken` 回落到「最后一次配对令牌」 | 直接连上，并把这个 token 迁到新 IP 名下 |
+| 3 | 手机重装 App / 清数据 / 换新手机 | 令牌没了，电视 bound=true | 电视收到被拒的 hello 后**亮码 2 分钟**，手机上输一次即重新绑定（服务端允许用码覆盖旧令牌） |
+| 4 | 同一台电视被另一台手机配对过（token 被覆盖） | 旧手机 hello 被拒 | 同上：面板亮码，旧手机输码即可夺回 |
+| 5 | 输入法被卸载重装（数据清空，pairCode 变新） | 电视 bound=false | 面板本来就显示新码，正常配对 |
+| 6 | 输入法进程被系统杀掉又拉起 | pairCode/token 在 SharedPreferences 里，不变 | 无需重配；手机重连即可 |
+| 7 | 切回系统输入法后没切回来 | 47231 端口可能还开着，但 IP 层能连、会话却绑在旧输入法实例上 | 点手机输入条会先查 `default_input_method`，不是卡喵就 `ime set` 回来并重建会话 |
+| 8 | 电视没开机 / 不在同一网段 / 端口被挡 | `ConnectException`/`SocketTimeoutException` | 不进 NeedPair，显示「连不到电视 · 检查同一 Wi-Fi、电视是否开机」，颜色是红 |
+| 9 | 电视上没装输入法 | `pm list` 查不到 | 显示「电视上还没装卡喵输入法」，点一下进安装引导，不弹配对 |
+| 10 | ADB 通、但 `settings get secure default_input_method` 读失败 | `probe` 返回 null | 显示「暂时读不到电视输入法状态 · 点一下重试」，**不误报成"不是默认"** |
+| 11 | hello 回了非 ok 的其它东西（旧版本电视端的 `no-auth`） | 走同一分支 | 也进 NeedPair，但会先清掉本地残牌，避免拿坏 token 反复撞 |
+| 12 | 连接/握手超时（1800ms / 2500ms） | `Failed("电视没有回应")` | 显示「电视输入断开 · 正在重连」，静默重连 3 次，不打扰用户 |
+| 13 | 电视只保留一个客户端，新连接会踢掉旧的 | 旧会话读到 EOF → Failed → 2 秒后自动重连 | 用 `generation` 会话代号挡住「旧会话收尾杀掉新会话」；自动重连任务被单独持有，手动连接时先取消 |
+
+### 14.2 关键常量与入口
+
+- 手机：`Prefs.getImeToken/setImeToken/clearImeToken`（IP 键 + `ime_token_last` 兜底）、`TvInputClient.runSession` 的 `else` 分支（拒绝处理）、`ImeBarState.imeBarState()` 的 `NeedPair` 分支
+- 电视：`MaomaoImeService.handleClient` 的 `hello` 段（`pairCodeUntil = now + 120s`）、`renderStatus` 的 `showCode = !bound || now < pairCodeUntil`
+- 端口/超时：`47231`、连接 1800ms、握手 2500ms、心跳 15s、重连 3 次 / 间隔 2s
