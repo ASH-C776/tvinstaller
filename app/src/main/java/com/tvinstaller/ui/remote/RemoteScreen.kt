@@ -158,6 +158,13 @@ private val TopReserve = 202.dp
 private const val TapHoldMs = 400L
 
 /**
+ * 连发的批量步长。dpad 取 2：松手时在途的那条会把剩下的一次性发出去，
+ * 多发一格焦点就多走一格；音量取 3：多走一两格无所谓，换更快的手感。
+ */
+private const val DpadRepeatBurst = 2
+private const val VolRepeatBurst = 3
+
+/**
  * 遥控主页（手势版）。
  *
  *  - 上排工具条：音量 −/+、关机、截屏，底边就是 OK 区的上边界
@@ -496,7 +503,15 @@ fun RemoteScreen(
         }
     }
 
-    fun startRepeat(code: Int) {
+    /**
+     * 连发。一次 shell 里塞 [burst] 个 keycode：
+     * `input` 每次执行都要冷启动一次 ART —— 电视上实测单发 211ms，同一条命令塞 3 个也才 225ms
+     * （第 2、3 个几乎白送）。所以单发永远追不上 120ms 的节奏，批量后才能真正落到十几格/秒。
+     *
+     * 起手第一发仍然单发：先让人看到第一格立刻反应，也顺便确认方向没取反。
+     * burst 故意不设大 —— 松手时在途的那一条会整体落地，dpad 多发一格焦点就多走一格。
+     */
+    fun startRepeat(code: Int, burst: Int = 1) {
         stopRepeat()
         repeatJob = scope.launch {
             var sent = 0
@@ -507,16 +522,21 @@ fun RemoteScreen(
                     Haptics.fail()
                     break
                 }
-                val ok = AppGraph.adb.withConnection { RemoteOps.keyEvent(it, code) } == true
+                val count = if (sent == 0) 1 else burst.coerceAtLeast(1)
+                val ok = AppGraph.adb.withConnection { dadb ->
+                    if (count == 1) RemoteOps.keyEvent(dadb, code)
+                    else RemoteOps.keyEventBurst(dadb, code, count)
+                } == true
                 if (!ok) {
                     toast("按键发送失败，连发中止", isError = true)
                     Haptics.fail()
                     break
                 }
-                sent++
-                // 连发每发一次一记极轻的掠过：和实际发送严格同步，按住多久震多久
+                sent += count
+                // 批量落地是一次性的，一顿一顿地连震没有意义：每批一记
                 Haptics.step()
-                val interval = if (sent <= 2) 170L else 120L
+                val perKey = if (sent <= 2) 170L else 120L
+                val interval = perKey * count
                 val cost = SystemClock.elapsedRealtime() - t0
                 delay((interval - cost).coerceAtLeast(0L))
             }
@@ -665,7 +685,7 @@ fun RemoteScreen(
                                             dirMode = true
                                             lockedDir = locked
                                             Haptics.bump()
-                                            startRepeat(locked)
+                                            startRepeat(locked, DpadRepeatBurst)
                                         }
                                     } else {
                                         if (dist < deadPx) {
@@ -680,7 +700,7 @@ fun RemoteScreen(
                                                 locked = nd
                                                 lockedDir = nd
                                                 Haptics.bump()
-                                                startRepeat(nd)
+                                                startRepeat(nd, DpadRepeatBurst)
                                             }
                                         }
                                     }
@@ -1037,7 +1057,10 @@ fun RemoteScreen(
                     enabled = connected,
                     dark = dark,
                     onRepeatStart = { step ->
-                        startRepeat(if (step < 0) RemoteOps.KEY_VOLUME_DOWN else RemoteOps.KEY_VOLUME_UP)
+                        startRepeat(
+                            if (step < 0) RemoteOps.KEY_VOLUME_DOWN else RemoteOps.KEY_VOLUME_UP,
+                            VolRepeatBurst,
+                        )
                     },
                     onRepeatStop = { stopRepeat() },
                     onMute = { fire(RemoteOps.KEY_VOLUME_MUTE) },
