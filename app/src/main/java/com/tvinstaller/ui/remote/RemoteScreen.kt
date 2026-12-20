@@ -158,11 +158,20 @@ private val TopReserve = 202.dp
 private const val TapHoldMs = 400L
 
 /**
- * 连发的批量步长。dpad 取 2：松手时在途的那条会把剩下的一次性发出去，
- * 多发一格焦点就多走一格；音量取 3：多走一两格无所谓，换更快的手感。
+ * 连发节拍：**每格**多少毫秒。240ms ≈ 4 格/秒 —— 慢到能一格一格停住想要的位置。
+ * 再密就是「一松手飞过去好几格」，所以宁可慢。
  */
-private const val DpadRepeatBurst = 2
-private const val VolRepeatBurst = 3
+private const val RepeatPerKeyMs = 240L
+
+/** 起手第一格之后再多等一会：轻按一下只走一格，不会连走两格 */
+private const val RepeatFirstKeyMs = 320L
+
+/**
+ * 连发的批量步长。**默认都是 1（一格一格走）**：一次落地多格会直接跳过中间位置，停不准。
+ * 想改成"长按飞速"再把这两个调大（实测成本：单发 211ms，塞 3 个 225ms）。
+ */
+private const val DpadRepeatBurst = 1
+private const val VolRepeatBurst = 1
 
 /**
  * 遥控主页（手势版）。
@@ -504,12 +513,11 @@ fun RemoteScreen(
     }
 
     /**
-     * 连发。一次 shell 里塞 [burst] 个 keycode：
-     * `input` 每次执行都要冷启动一次 ART —— 电视上实测单发 211ms，同一条命令塞 3 个也才 225ms
-     * （第 2、3 个几乎白送）。所以单发永远追不上 120ms 的节奏，批量后才能真正落到十几格/秒。
-     *
-     * 起手第一发仍然单发：先让人看到第一格立刻反应，也顺便确认方向没取反。
-     * burst 故意不设大 —— 松手时在途的那一条会整体落地，dpad 多发一格焦点就多走一格。
+     * 连发。理论上一次 shell 里可以塞多个 keycode 摊薄 `input` 的冷启动开销
+     * （电视上实测单发 211ms，同条命令塞 3 个 225ms），但那是拿「一次落地好几格」换速度 ——
+     * 焦点会一下子跳过好几格、音量一次跳 3 格，根本停不到想要的位置。
+     * 所以默认 [DpadRepeatBurst] / [VolRepeatBurst] 都是 1：一格一格走，只把节拍做成恒定均匀。
+     * 批量能力保留着，真要"长按飞速"时把这两个常量调大即可。
      */
     fun startRepeat(code: Int, burst: Int = 1) {
         stopRepeat()
@@ -523,6 +531,8 @@ fun RemoteScreen(
                     break
                 }
                 val count = if (sent == 0) 1 else burst.coerceAtLeast(1)
+                // 起手那一格给长一点：轻轻一碰不该直接走两格
+                val perKey = if (sent == 0) RepeatFirstKeyMs else RepeatPerKeyMs
                 val ok = AppGraph.adb.withConnection { dadb ->
                     if (count == 1) RemoteOps.keyEvent(dadb, code)
                     else RemoteOps.keyEventBurst(dadb, code, count)
@@ -535,7 +545,6 @@ fun RemoteScreen(
                 sent += count
                 // 批量落地是一次性的，一顿一顿地连震没有意义：每批一记
                 Haptics.step()
-                val perKey = if (sent <= 2) 170L else 120L
                 val interval = perKey * count
                 val cost = SystemClock.elapsedRealtime() - t0
                 delay((interval - cost).coerceAtLeast(0L))
