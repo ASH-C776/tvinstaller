@@ -231,3 +231,8 @@ P7/P8 建议作为第二批（多电视令牌、抽 `ImeInstaller`），P9 单�
 - **P1 连发批量化 ✅** `RemoteOps.keyEventBurst()` 不再是死代码，`startRepeat(code, burst)` 一次 shell 发多格：方向 2、音量 3，起手第一发仍单发。电视上实测单发 211ms、同条命令 3 个 225ms，等效节奏 ~4.7 → ~8~13 格/秒。验证方式：长按方向键看焦点移动是否连续、松手是否多走一格（最多 1 格，与原来单发在途一格同量级）
 - **P4 输入法端口占死 ✅** 新增 `closeServer()`；`onDestroy()` 先置 `running=false` 再关监听；`startServer()` 起监听前先收上一轮，改 `ServerSocket()+setReuseAddress(true)+bind`；绑定失败不再静默（`server bind fail: port … already in use`）。验证：电视 `cat /proc/net/tcp6 | grep -i b87f` 显示 `0A`(LISTEN)，logcat 有 `server listening on 47231`
 - 其余 P2/P3/P5–P14 未动。
+
+### 第二批（0.5.8，2026-12-21）已完成
+- **P2 选包整份拷贝出主线程 ✅** `prepareApk()` 改 `suspend`，整体 `withContext(Dispatchers.IO)`；两个调用方（`OpenDocument` 回调、`reinstallFromRecent`）都套 `scope.launch`。顺带把两次 `resolver.query` 合成一次
+- **P3 `cacheDir` 残留包 ✅** 新增 `purgePendingInstalls()`，落新包之前先清 `pending_install_*.apk`
+- 验证：装完后 `run-as com.tvinstaller ls cache` 为空；选一个包后 cache 里应只有 1 个 `pending_install_*.apk`，换选另一个后仍是 1 个

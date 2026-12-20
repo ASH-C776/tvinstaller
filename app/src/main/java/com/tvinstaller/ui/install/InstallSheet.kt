@@ -61,7 +61,9 @@ import com.tvinstaller.ui.theme.DarkStatusRed
 import com.tvinstaller.ui.theme.LightStatusGreen
 import com.tvinstaller.ui.theme.LightStatusRed
 import com.tvinstaller.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -179,17 +181,20 @@ fun InstallSheet(onDismiss: () -> Unit) {
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            prepareApk(
-                context = context,
-                uri = uri,
-                onReady = { file, info, srcUri ->
-                    selectedFile = file
-                    selectedUri = srcUri
-                    parsed = info
-                    uiState = InstallUiState.Idle
-                },
-                onError = { msg -> uiState = InstallUiState.Failed(msg) },
-            )
+            // 拷贝在 IO 线程做：这是 ActivityResult 回调，本来就在主线程上
+            scope.launch {
+                prepareApk(
+                    context = context,
+                    uri = uri,
+                    onReady = { file, info, srcUri ->
+                        selectedFile = file
+                        selectedUri = srcUri
+                        parsed = info
+                        uiState = InstallUiState.Idle
+                    },
+                    onError = { msg -> uiState = InstallUiState.Failed(msg) },
+                )
+            }
         }
     }
 
@@ -264,12 +269,14 @@ fun InstallSheet(onDismiss: () -> Unit) {
 
     fun reinstallFromRecent(item: RecentInstall) {
         val uri = item.uri?.let { Uri.parse(it) } ?: return
-        prepareApk(
-            context = context,
-            uri = uri,
-            onReady = { file, info, srcUri -> installNow(file, info, srcUri) },
-            onError = { msg -> uiState = InstallUiState.Failed(msg) },
-        )
+        scope.launch {
+            prepareApk(
+                context = context,
+                uri = uri,
+                onReady = { file, info, srcUri -> installNow(file, info, srcUri) },
+                onError = { msg -> uiState = InstallUiState.Failed(msg) },
+            )
+        }
     }
 
     AppSheet(onDismiss = { if (!installing) onDismiss() }) {
@@ -524,50 +531,58 @@ fun InstallSheet(onDismiss: () -> Unit) {
     }
 }
 
-private fun prepareApk(
+/**
+ * 把选中的 APK 落到 cacheDir 里一份，供后面走 `Installer.install`。
+ *
+ * 两条必须守住：
+ * 1) **整份拷贝不能上主线程。** 原来这里是直接跑的，而它挂在 `OpenDocument` 的 ActivityResult
+ *    回调上 —— 一个 100MB 的包就是主线程上几百毫秒到几秒的卡死（白屏、掉帧、滑动手感和震动全断）。
+ * 2) **cacheDir 里不能越攒越多。** `pending_install_*.apk` 原来只在装成功/装失败/取消签名冲突时删，
+ *    选了一个又换一个、或者选了不装直接退出、或者装到一半 App 被杀，就永久留在 cache 里。
+ *    现在每回落新包之前先把旧的清掉。
+ */
+private suspend fun prepareApk(
     context: Context,
     uri: Uri,
     onReady: (File, ParsedApk, Uri) -> Unit,
     onError: (String) -> Unit,
-) {
+) = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     var cacheFile: File? = null
     try {
         runCatching {
             resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val fileName = resolver.query(
-            uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null,
-        )?.use { c ->
-            if (c.moveToFirst()) {
-                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) c.getString(idx) else "selected.apk"
-            } else {
-                "selected.apk"
-            }
-        } ?: "selected.apk"
 
-        val size = resolver.query(
-            uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null,
-        )?.use { c ->
-            if (c.moveToFirst()) {
-                val idx = c.getColumnIndex(OpenableColumns.SIZE)
-                if (idx >= 0 && !c.isNull(idx)) c.getLong(idx) else -1L
-            } else {
-                -1L
+        // 一次 query 同时取名字和大小：原来分两次查同样两列，等于两倍的 provider IPC
+        var fileName = "selected.apk"
+        var size = -1L
+        runCatching {
+            resolver.query(
+                uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && !c.isNull(nameIdx)) c.getString(nameIdx)?.let { fileName = it }
+                    val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0 && !c.isNull(sizeIdx)) size = c.getLong(sizeIdx)
+                }
             }
-        } ?: -1L
+        }
+
+        // 先清上次选包留下的临时文件（此时本次的新文件还没建，不会误删）
+        purgePendingInstalls(context.cacheDir)
 
         cacheFile = File(context.cacheDir, "pending_install_${System.currentTimeMillis()}.apk")
         val copied = runCatching {
-            resolver.openInputStream(uri)?.use { input ->
-                cacheFile!!.outputStream().use { output -> input.copyTo(output) }
-            }
-        }.isSuccess
+            val input = resolver.openInputStream(uri) ?: return@runCatching false
+            input.use { i -> cacheFile!!.outputStream().use { o -> i.copyTo(o) } }
+            true
+        }.getOrDefault(false)
         if (!copied) {
             runCatching { cacheFile!!.delete() }
             onError("无法读取所选 APK 文件")
-            return
+            return@withContext
         }
 
         var packageName = ""
@@ -591,6 +606,15 @@ private fun prepareApk(
     } catch (e: Exception) {
         runCatching { cacheFile?.delete() }
         onError("无法读取所选 APK 文件（${e.message ?: "未知错误"}）")
+    }
+}
+
+/** 清掉之前选包留在 cacheDir 的临时 APK */
+private fun purgePendingInstalls(cacheDir: File) {
+    runCatching {
+        cacheDir.listFiles()
+            ?.filter { it.name.startsWith("pending_install_") && it.name.endsWith(".apk") }
+            ?.forEach { runCatching { it.delete() } }
     }
 }
 
