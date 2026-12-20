@@ -236,3 +236,8 @@ P7/P8 建议作为第二批（多电视令牌、抽 `ImeInstaller`），P9 单�
 - **P2 选包整份拷贝出主线程 ✅** `prepareApk()` 改 `suspend`，整体 `withContext(Dispatchers.IO)`；两个调用方（`OpenDocument` 回调、`reinstallFromRecent`）都套 `scope.launch`。顺带把两次 `resolver.query` 合成一次
 - **P3 `cacheDir` 残留包 ✅** 新增 `purgePendingInstalls()`，落新包之前先清 `pending_install_*.apk`
 - 验证：装完后 `run-as com.tvinstaller ls cache` 为空；选一个包后 cache 里应只有 1 个 `pending_install_*.apk`，换选另一个后仍是 1 个
+
+### 第三批（0.5.9 / IME 0.1.5，2026-12-21）已完成
+- **P5 整框替换 IPC 与长文本 ✅** `replaceField()` 光标前后只读一次（原来最坏 5 次读=10 次 IPC）；每招之后的验证从「整框重读」改成 `sameAsField()` 一条判断；新增 `clearAroundCursor()`，读到 4096 上限就分块删，长文本不再误报 `field-reject`；内容本来就一致时直接返回成功
+- 验证：电视 TestForm 面板渲染正常（96dp 圆角深空灰、文字居中、显示「已绑定手机」）；`applyText cost=?ms` 日志可用来看 P95
+- 待用户回归：卡喵媒体库搜索框、Flutter 自绘输入框、密码框 A/B 逐字退格与整段粘贴
