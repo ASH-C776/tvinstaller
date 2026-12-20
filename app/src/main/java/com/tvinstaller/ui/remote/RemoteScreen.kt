@@ -1187,18 +1187,15 @@ fun RemoteScreen(
             }
 
             /* ---------- 底部提示 ---------- */
-            val tipIsError = if (!connected) true else messageIsError
-            val tip = when {
-                !connected -> "未连接电视，遥控不可用"
-                message != null -> message
-                else -> null
-            }
+            // 只留「一次性动作反馈」（截屏已保存、按键发送失败…，3 秒自动消失）。
+            // 连接状态不再在这里常驻一条红字——输入条已经把它说清楚了，两处重复只会更吵。
+            val tip = message
             tip?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodySmall,
                     // 错误用红字，普通提示沿用中性色，两者终于能分开看
-                    color = if (tipIsError) {
+                    color = if (messageIsError) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
