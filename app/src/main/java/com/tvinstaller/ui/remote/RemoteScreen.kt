@@ -99,7 +99,7 @@ import com.tvinstaller.R
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.RemoteOps
 import com.tvinstaller.ime.ImeBarState
-import com.tvinstaller.ime.ImeInstallResult
+import com.tvinstaller.ime.ImeInstaller
 import com.tvinstaller.ime.ImePack
 import com.tvinstaller.ime.ImeLinkState
 import com.tvinstaller.ime.ImePresence
@@ -411,13 +411,13 @@ fun RemoteScreen(
         imeStage = "正在连接电视…"
         scope.launch {
             val res = AppGraph.adb.withConnection { dadb ->
-                ImePack.install(context, dadb) { s -> imeStage = s }
+                ImeInstaller.ensure(context, dadb, imePresence) { s -> imeStage = s }
             }
             imeInstalling = false
             imeStage = ""
             when (res) {
                 null -> imeInstallError = "连接已断开，请重连后重试"
-                is ImeInstallResult.Ok -> {
+                ImeInstaller.Result.Ready -> {
                     imeMissing = false
                     Haptics.tick()
                     toast("卡喵输入法已装好")
@@ -428,11 +428,11 @@ fun RemoteScreen(
                     AppGraph.ime.ensureConnected(ip)
                 }
                 // 装上了但电视不让 shell 改默认：留在安装层里给一句手动提示，别把人推去配对（那个码这时候看不到）
-                is ImeInstallResult.InstalledNotDefault -> {
+                ImeInstaller.Result.NeedManualSwitch -> {
                     imePresence = ImePresence.Installed(isDefault = false, currentLabel = "")
                     imeInstallError = "${ImePack.MANUAL_TIP}，之后再点一次这里"
                 }
-                is ImeInstallResult.Failed -> imeInstallError = res.message
+                is ImeInstaller.Result.Failed -> imeInstallError = res.message
             }
         }
     }

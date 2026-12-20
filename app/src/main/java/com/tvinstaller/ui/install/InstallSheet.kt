@@ -52,7 +52,7 @@ import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.InstallOutcome
 import com.tvinstaller.adb.Installer
 import com.tvinstaller.data.RecentInstall
-import com.tvinstaller.ime.ImeInstallResult
+import com.tvinstaller.ime.ImeInstaller
 import com.tvinstaller.ime.ImePack
 import com.tvinstaller.ime.ImePresence
 import com.tvinstaller.ui.components.AppSheet
@@ -122,33 +122,13 @@ fun InstallSheet(onDismiss: () -> Unit) {
 
     fun installIme() {
         if (imeBusy || adbState != AdbState.Connected) return
-        val presence = imePresence
-        // 已经装了、只是没切成默认：只切默认，不推包
-        if (presence is ImePresence.Installed && !presence.isDefault) {
-            imeBusy = true
-            imeTip = null
-            imeStage = "正在切换默认输入法…"
-            scope.launch {
-                val ok = AppGraph.adb.withConnection { ImePack.setDefault(it) } == true
-                imeBusy = false
-                imeStage = ""
-                imeTipOk = ok
-                if (ok) {
-                    imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
-                    imeTip = "已设为默认输入法"
-                } else {
-                    imeTip = ImePack.MANUAL_TIP
-                }
-            }
-            return
-        }
-
         imeBusy = true
         imeTip = null
         imeStage = "正在连接电视…"
         scope.launch {
+            // 装/切的分支判断收在 ImeInstaller 里，这里只管把结果翻成文案
             val res = AppGraph.adb.withConnection { dadb ->
-                ImePack.install(context, dadb) { s -> imeStage = s }
+                ImeInstaller.ensure(context, dadb, imePresence) { s -> imeStage = s }
             }
             imeBusy = false
             imeStage = ""
@@ -157,17 +137,17 @@ fun InstallSheet(onDismiss: () -> Unit) {
                     imeTipOk = false
                     imeTip = "连接已断开，请重连后重试"
                 }
-                is ImeInstallResult.Ok -> {
+                ImeInstaller.Result.Ready -> {
                     imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
                     imeTipOk = true
                     imeTip = "卡喵输入法已装好并设为默认"
                 }
-                is ImeInstallResult.InstalledNotDefault -> {
+                ImeInstaller.Result.NeedManualSwitch -> {
                     imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
                     imeTipOk = false
                     imeTip = ImePack.MANUAL_TIP
                 }
-                is ImeInstallResult.Failed -> {
+                is ImeInstaller.Result.Failed -> {
                     imeTipOk = false
                     imeTip = res.message
                 }

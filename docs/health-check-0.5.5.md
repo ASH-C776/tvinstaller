@@ -248,3 +248,9 @@ P7/P8 建议作为第二批（多电视令牌、抽 `ImeInstaller`），P9 单�
 - **P7 多电视互踢 ✅** `Prefs.clearImeToken()` 只在 `KEY_IME_TOKEN_LAST_IP == ip` 时才清兜底令牌；手机端遇到 `too-many` 不清令牌
 - **未做：把 47231 绑到单网卡。** 电视 IP 会变（DHCP/换网），绑死单地址会在换址后静默失联，需要配 ConnectivityManager 重绑；收益低于风险，暂不改，限流才是真正挡住穷举的那一层
 - 下一步：P8 抽 `ImeInstaller`（`RemoteScreen.installIme()` 与 `InstallSheet.installIme()` 两份实现、文案已分叉）
+
+### 第五批（0.6.1，2026-12-21）已完成
+- **P8 抽 `ImeInstaller` ✅** 新增 `ime/ImeInstaller.kt`：`ensure(context, dadb, presence, onStage): Ready / NeedManualSwitch / Failed`。`RemoteScreen.installIme()` 与 `InstallSheet.installIme()` 改为只把结果翻成自己的状态与文案，不再各自判断「要不要推包」
+- 顺带统一策略：已装只是不是默认 → 只切默认（遥控页以前每次重推整个内置 APK）
+- 验证：编译通过并装手机（0.6.1）；电视端未改，无需重装
+- 待用户回归：遥控页点输入法栏（未装 → 装；已装非默认 → 只切）、安装页「安装卡喵输入法」那一行、以及 `MANUAL_TIP`（电视不让 shell 改默认）分支
