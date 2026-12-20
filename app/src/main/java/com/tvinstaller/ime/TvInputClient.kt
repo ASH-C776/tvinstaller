@@ -264,6 +264,13 @@ class TvInputClient(private val prefs: Prefs) {
                     // 电视那边 bound=true 表示它已经绑过手机（是"令牌对不上"，不是"第一次配"），
                     // 它会因为这次失败把配对码临时亮在面板上，这里只负责把提示语说准。
                     val boundElsewhere = o.optBoolean("bound", false)
+                    if (o.optString("r") == "too-many") {
+                        // 电视在一次一分钟的猜码限流窗口里，跟我们这台手机的令牌无关：
+                        // 这时候清掉本机令牌，等于把本来配好对的手机顺手踢成未配对
+                        closeSocket()
+                        _state.value = ImeLinkState.Failed("电视暂时不受理配对 · 稍后重试")
+                        return
+                    }
                     prefs.clearImeToken(ip)
                     _state.value = ImeLinkState.NeedPair(boundElsewhere)
                     closeSocket()

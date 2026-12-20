@@ -241,3 +241,10 @@ P7/P8 建议作为第二批（多电视令牌、抽 `ImeInstaller`），P9 单�
 - **P5 整框替换 IPC 与长文本 ✅** `replaceField()` 光标前后只读一次（原来最坏 5 次读=10 次 IPC）；每招之后的验证从「整框重读」改成 `sameAsField()` 一条判断；新增 `clearAroundCursor()`，读到 4096 上限就分块删，长文本不再误报 `field-reject`；内容本来就一致时直接返回成功
 - 验证：电视 TestForm 面板渲染正常（96dp 圆角深空灰、文字居中、显示「已绑定手机」）；`applyText cost=?ms` 日志可用来看 P95
 - 待用户回归：卡喵媒体库搜索框、Flutter 自绘输入框、密码框 A/B 逐字退格与整段粘贴
+
+### 第四批（0.6.0 / IME 0.1.6，2026-12-21）已完成
+- **P6 猜码限流 ✅** 电视端 `HELLO_FAIL_LIMIT=8 / WINDOW=60s`，超限回 `r=too-many`；顺序改为「先验令牌，令牌过了直接放行」，限流只挡猜码。实测 10 次错 hello：前 8 次 bad-code、第 9/10 次 too-many，logcat 有 `hello fail limit reached`
+- **P6 日志脱敏 ✅** 新增 `mask()`：`code=0**0(len=6) token=b**x(len=16)`，`onCreate pairCode` 同样只留形状
+- **P7 多电视互踢 ✅** `Prefs.clearImeToken()` 只在 `KEY_IME_TOKEN_LAST_IP == ip` 时才清兜底令牌；手机端遇到 `too-many` 不清令牌
+- **未做：把 47231 绑到单网卡。** 电视 IP 会变（DHCP/换网），绑死单地址会在换址后静默失联，需要配 ConnectivityManager 重绑；收益低于风险，暂不改，限流才是真正挡住穷举的那一层
+- 下一步：P8 抽 `ImeInstaller`（`RemoteScreen.installIme()` 与 `InstallSheet.installIme()` 两份实现、文案已分叉）

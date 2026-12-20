@@ -163,8 +163,10 @@ class Prefs(context: Context) {
         val m = getImeTokens().toMutableMap()
         val removed = m.remove(ip)
         if (removed != null) saveImeTokens(m)
-        // 兜底那份也一起失效，否则清了等于没清（getImeToken 又会从 last 里捞回来）
-        if (removed == null || removed == sp.getString(KEY_IME_TOKEN_LAST, null)) {
+        // 兜底那份只在「它本来就属于这个 IP」时才一起失效。
+        // 以前无条件清：家里有两台电视时，连 B 失败一次（B 的条目本来就不存在）就会把
+        // A 的可用令牌抹掉，于是 A 下次也变成未配对 —— 两台互相踢。
+        if (sp.getString(KEY_IME_TOKEN_LAST_IP, null) == ip) {
             sp.edit().remove(KEY_IME_TOKEN_LAST).remove(KEY_IME_TOKEN_LAST_IP).apply()
         }
     }
