@@ -794,43 +794,22 @@ fun RemoteScreen(
                 },
         ) {
             /* ---------- 顶栏：标题 + 截屏同一行，状态条独占下一行 ---------- */
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    .onGloballyPositioned { contentTopWin = it.positionInWindow().y }
-                    .padding(start = 20.dp, end = 16.dp, top = 2.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    HelpIcon(onClick = { showHelp = true })
-                }
-                Spacer(Modifier.height(8.dp))
-                ConnectionStatusBar(
-                    state = adbState,
-                    ip = adbIp,
-                    retryCount = retryCount,
-                    onRetry = { AppGraph.adb.retryNow() },
-                    label = currentLabel,
-                    onPick = {
-                        // 每次点开都重新读一遍，设置页刚改过名字也能立刻看到
-                        devices = AppGraph.prefs.getIps()
-                        showPicker = true
-                    },
-                    modifier = Modifier.onGloballyPositioned {
-                        statusBottomWin = it.positionInWindow().y + it.size.height
-                    },
-                )
-            }
+            RemoteTopBar(
+                adbState = adbState,
+                adbIp = adbIp,
+                retryCount = retryCount,
+                currentLabel = currentLabel,
+                onRetry = { AppGraph.adb.retryNow() },
+                onHelp = { showHelp = true },
+                onPickClick = {
+                    // 每次点开都重新读一遍，设置页刚改过名字也能立刻看到
+                    devices = AppGraph.prefs.getIps()
+                    showPicker = true
+                },
+                onTopMeasured = { contentTopWin = it },
+                onStatusBottomMeasured = { statusBottomWin = it },
+                modifier = Modifier.align(Alignment.TopStart),
+            )
 
             /* ---------- 电视输入条：浮在「连接状态条」与「关机/截屏」之间居中 ---------- */
             val barHeightPx = with(density) { TvInputBarHeight.toPx() }
@@ -2032,43 +2011,6 @@ private fun CameraIcon(
 
 /* ---------------- 使用说明：右上角叹号 + 弹层 ---------------- */
 
-/** 顶栏右上角的圆形感叹号入口 */
-@Composable
-private fun HelpIcon(onClick: () -> Unit) {
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-        modifier = Modifier
-            .size(34.dp)               // 触控热区，视觉主体只有 20dp
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(20.dp)) {
-            // 与底栏图标同一套线条语言：8% 圆头描边、无填充
-            val sw = size.width * 0.08f
-            val ring = size.minDimension / 2f - sw / 2f
-            drawCircle(
-                color = tint,
-                radius = ring,
-                center = center,
-                style = Stroke(width = sw, cap = StrokeCap.Round),
-            )
-            val cx = center.x
-            drawLine(
-                color = tint,
-                start = Offset(cx, size.height * 0.30f),
-                end = Offset(cx, size.height * 0.54f),
-                strokeWidth = sw,
-                cap = StrokeCap.Round,
-            )
-            drawCircle(
-                color = tint,
-                radius = sw * 0.62f,
-                center = Offset(cx, size.height * 0.70f),
-            )
-        }
-    }
-}
 
 @Composable
 private fun RemoteHelpSheet(onDismiss: () -> Unit) {
