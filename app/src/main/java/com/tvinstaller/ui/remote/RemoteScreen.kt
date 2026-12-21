@@ -1354,7 +1354,9 @@ fun RemoteScreen(
                 )
             }
         }
-    }    // 电视输入配对弹层：只需要 6 位码，地址沿用当前电视
+    }
+
+    // 电视输入配对弹层：只需要 6 位码，地址沿用当前电视
     if (showPair) {
         ImePairSheet(
             ip = imeIp ?: "当前电视",

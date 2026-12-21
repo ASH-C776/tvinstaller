@@ -1,5 +1,20 @@
 # 更新日志
 
+## [0.6.5] - 2026-12-21
+
+### 观测手段（补齐报告建议的最后三条埋点）
+
+只加日志与统计，没改任何交互逻辑。
+
+- **按键端到端耗时。** `RemoteOps.keyEvent/keyEventBurst` 现在计时，超过 400ms 或失败单独留一条 `key code=19 n=1 cost=…ms`；另外每 20 发汇总一行 `key.stats 近 20 发 avg=… max=…`。这是「长按节奏」和后继优化的基线，`adb logcat -s MaomaoDiag` 直接看
+- **cacheDir 体积。** 选包落盘之后记一行 `cache size=…MB 文件数=…`。P3 修完之后这里应该稳定在「一个包」的量级，以后数字变大就说明临时文件又开始攒
+- **静止帧率基线（实测，非代码）。** 遥控页前台静止 5 秒，`dumpsys gfxinfo` 结果：**Total frames rendered = 1**。这是 P10 改完后的直接证据——以前截图按钮那个无限动画会让它跑到 300 帧左右
+  - 复现命令：`adb shell dumpsys gfxinfo com.tvinstaller reset` → 等 5 秒 → `adb shell dumpsys gfxinfo com.tvinstaller | grep "Total frames"`
+
+顺带修掉 `RemoteScreen.kt` 里那处格式错位（`}    // 电视输入配对弹层` 注释挤在右括号后面），纯注释位置。
+
+**输入法 0.1.7 已随本版打包**（上一条版本引入的日志降噪），电视早就装好了。
+
 ## [0.6.4] - 2026-12-21
 
 ### 构建与日志（P13，最后一条）

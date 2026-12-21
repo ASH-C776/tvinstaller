@@ -1,5 +1,6 @@
 package com.tvinstaller.adb
 
+import com.tvinstaller.util.Diag
 import dadb.Dadb
 import java.io.File
 
@@ -29,9 +30,53 @@ object RemoteOps {
 
     private const val SHOT_PATH = "/data/local/tmp/tvi_shot.png"
 
+    /** 超过这个耗时的按键单独留痕（正常单发 ~200ms，长按连发时排队会更久） */
+    private const val SLOW_KEY_MS = 400L
+
+    /** 每打这么多发按键汇总一次 avg/max，够看基线又不刷屏 */
+    private const val KEY_STATS_EVERY = 20
+
+    // 按键耗时统计：只累计、只在汇总行和超慢按键时出日志。
+    // P1 之后「连发档位/节拍」靠它定，回归时也靠它对比（`adb logcat -s MaomaoDiag`）
+    private val keyStatLock = Any()
+    private var keyCount = 0
+    private var keyTotalMs = 0L
+    private var keyMaxMs = 0L
+
+    private fun recordKey(code: Int, count: Int, costMs: Long, ok: Boolean) {
+        val n: Int
+        val avg: Long
+        val max: Long
+        synchronized(keyStatLock) {
+            keyCount++
+            keyTotalMs += costMs
+            if (costMs > keyMaxMs) keyMaxMs = costMs
+            n = keyCount
+            avg = keyTotalMs / n
+            max = keyMaxMs
+            if (n >= KEY_STATS_EVERY) {
+                keyCount = 0
+                keyTotalMs = 0
+                keyMaxMs = 0
+            }
+        }
+        if (!ok) {
+            Diag.w("key", "code=$code n=$count cost=${costMs}ms 失败")
+        } else if (costMs >= SLOW_KEY_MS) {
+            Diag.w("key", "code=$code n=$count cost=${costMs}ms 偏慢")
+        }
+        if (n >= KEY_STATS_EVERY) Diag.w("key.stats", "近 $n 发 avg=${avg}ms max=${max}ms")
+    }
+
     /** 发送按键事件；失败返回 false */
-    suspend fun keyEvent(dadb: Dadb, keyCode: Int): Boolean =
-        runCatching { dadb.shell("input keyevent $keyCode") }.map { it.exitCode == 0 }.getOrDefault(false)
+    suspend fun keyEvent(dadb: Dadb, keyCode: Int): Boolean {
+        val t0 = System.nanoTime()
+        val ok = runCatching { dadb.shell("input keyevent $keyCode") }
+            .map { it.exitCode == 0 }
+            .getOrDefault(false)
+        recordKey(keyCode, 1, (System.nanoTime() - t0) / 1_000_000, ok)
+        return ok
+    }
 
     /**
      * 一次 shell 连续发送 [count] 个相同按键。
@@ -43,9 +88,12 @@ object RemoteOps {
     suspend fun keyEventBurst(dadb: Dadb, keyCode: Int, count: Int): Boolean {
         if (count <= 0) return true
         val codes = List(count) { keyCode.toString() }.joinToString(" ")
-        return runCatching { dadb.shell("input keyevent $codes") }
+        val t0 = System.nanoTime()
+        val ok = runCatching { dadb.shell("input keyevent $codes") }
             .map { it.exitCode == 0 }
             .getOrDefault(false)
+        recordKey(keyCode, count, (System.nanoTime() - t0) / 1_000_000, ok)
+        return ok
     }
 
     /**

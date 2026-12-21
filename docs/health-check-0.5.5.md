@@ -286,3 +286,11 @@ P7/P8 建议作为第二批（多电视令牌、抽 `ImeInstaller`），P9 单�
   - 电视已装并复核 `default_input_method` 仍是卡喵，TestForm 面板正常
 - 剩余项：无（P1–P14 全部处理完，其中 P6 的「绑单网卡」与 P9 的「拆 1180 行函数」按报告结论不做）
 - 下一步可选：报告里那三条未加埋点（按键端到端延迟、静止 5s gfxinfo、cacheDir 体积）
+
+### 第九批（0.6.5，2026-12-21）已完成 —— 报告建议的 5 条埋点全部落地
+- **①按键端到端耗时 ✅** `RemoteOps.keyEvent/keyEventBurst` 记时：`≥400ms` 或失败单条留痕，每 20 发汇总 `key.stats avg/max`
+- **②电视端替换成本 ✅** 早已存在（`applyText` 在 P13 里改成「仅失败或 >120ms 才打」）
+- **③静止帧率基线 ✅（实测）** 遥控页静止 5s：`Total frames rendered = 1`，即 P10 改完后前台空闲几乎不重绘（改前无限动画约为 300 帧）。命令：`dumpsys gfxinfo com.tvinstaller reset` → 等 5s → 取 `Total frames`
+- **④cacheDir 体积 ✅** 选包落盘后打 `cache size=…MB 文件数=…`
+- **⑤hello 失败计数 ✅** P6 已实现（`fails=N` + 限流日志）
+- 顺带修 `RemoteScreen.kt` 那处 `}    // 注释` 的格式错位

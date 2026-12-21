@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.tvinstaller.util.Diag
 import com.tvinstaller.AppGraph
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.InstallOutcome
@@ -573,6 +574,10 @@ private suspend fun prepareApk(
             versionName = info?.versionName
         }
 
+        // 埋点：落包之后 cacheDir 的真实占用。P3 修完之后这里应该稳定在「一个包」的量级，
+        // 以后再看这个数就能直接判断临时文件有没有又开始攒（`adb logcat -s MaomaoDiag`）
+        Diag.w("cache", "size=${cacheDirSizeMb(context.cacheDir)}MB 文件数=${context.cacheDir.listFiles()?.size ?: 0}")
+
         onReady(
             cacheFile!!,
             ParsedApk(
@@ -596,6 +601,12 @@ private fun purgePendingInstalls(cacheDir: File) {
             ?.filter { it.name.startsWith("pending_install_") && it.name.endsWith(".apk") }
             ?.forEach { runCatching { it.delete() } }
     }
+}
+
+/** cacheDir 当前总占用（MB，一位小数），只用于埋点 */
+private fun cacheDirSizeMb(dir: File): String {
+    val bytes = runCatching { dir.listFiles()?.sumOf { it.length() } ?: 0L }.getOrDefault(0L)
+    return String.format(java.util.Locale.US, "%.1f", bytes / 1024.0 / 1024.0)
 }
 
 @Composable
