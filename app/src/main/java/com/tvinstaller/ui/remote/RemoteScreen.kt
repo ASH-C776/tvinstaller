@@ -1242,118 +1242,19 @@ fun RemoteScreen(
     // 顶部「选择电视」：点条目就切过去并记为默认
     // 返回键先收浮层，不然会直接退出遥控页（和配对层的行为保持一致）
     BackHandler(enabled = showPicker) { showPicker = false }
-    if (showPicker) Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.30f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { showPicker = false },
-                ),
+    if (showPicker) {
+        DevicePickerLayer(
+            devices = devices,
+            currentIp = adbIp,
+            connected = connected,
+            onDismiss = { showPicker = false },
+            onPick = { entry ->
+                showPicker = false
+                AppGraph.prefs.setDefaultIp(entry.ip, entry.port)
+                devices = AppGraph.prefs.getIps()
+                scope.launch { AppGraph.adb.connect(entry.ip, entry.port) }
+            },
         )
-        if (devices.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 104.dp)
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
-                    .padding(20.dp),
-            ) {
-                Text(
-                    text = "还没有电视",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "先到设置里点右上角 ＋ 添加一台",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 104.dp)
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
-                    .padding(vertical = 10.dp),
-            ) {
-                Text(
-                    text = "选择电视",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-                devices.forEach { entry ->
-                    val isCurrent = entry.ip == adbIp
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                color = if (isCurrent) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-                                } else {
-                                    Color.Transparent
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                            )
-                            .clickable {
-                                showPicker = false
-                                AppGraph.prefs.setDefaultIp(entry.ip, entry.port)
-                                devices = AppGraph.prefs.getIps()
-                                scope.launch { AppGraph.adb.connect(entry.ip, entry.port) }
-                            }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = entry.label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = "${entry.ip} : ${entry.port}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                        if (isCurrent) {
-                            Text(
-                                text = if (connected) "已连接" else "当前",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = "点一下就切到这台电视，并记为默认",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 4.dp),
-                )
-            }
-        }
     }
 
     // 电视输入配对弹层：只需要 6 位码，地址沿用当前电视

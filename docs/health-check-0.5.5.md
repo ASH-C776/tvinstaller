@@ -294,3 +294,9 @@ P7/P8 建议作为第二批（多电视令牌、抽 `ImeInstaller`），P9 单�
 - **④cacheDir 体积 ✅** 选包落盘后打 `cache size=…MB 文件数=…`
 - **⑤hello 失败计数 ✅** P6 已实现（`fails=N` + 限流日志）
 - 顺带修 `RemoteScreen.kt` 那处 `}    // 注释` 的格式错位
+
+### 第十批（0.6.6，2026-12-21）进行中 —— P9 切片重构
+- **切块 1 ✅** 「选择电视」浮层（原 1245–1357 行，113 行）搬到 `ui/remote/DevicePickerLayer.kt`：`DevicePickerLayer(devices, currentIp, connected, onPick, onDismiss)`。切电视的副作用（写默认 IP、刷新列表、重连）留在 `RemoteScreen`，浮层只负责画
+- `RemoteScreen.kt` 2216 → 2117 行。编译通过、装机无崩溃
+- 待你确认：点顶栏标题，浮层外观与切换行为是否和以前一致
+- 后续切片顺序（每片独立编译 + 一次验证）：①顶栏（标题+状态条）→ ②输入条与配对入口 → ③底部工具条 → ④手势区（最后做，风险最高）
