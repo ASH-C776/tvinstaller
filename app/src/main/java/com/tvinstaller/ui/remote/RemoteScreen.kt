@@ -2025,13 +2025,19 @@ private fun ScreenshotButton(
         label = "shotScale",
     )
     val haptic = LocalHapticFeedback.current
-    val transition = rememberInfiniteTransition(label = "shotSpin")
-    val spin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-        label = "spin",
-    )
+    // 旋转只在「截屏中」那一两秒里需要。原来用 rememberInfiniteTransition，页面一进来就逐帧跑，
+    // 一直空转到永远 —— 遥控页是常驻页面，这等于白烧 CPU/电量。改成按 capturing 起停。
+    val spin = remember { Animatable(0f) }
+    LaunchedEffect(capturing) {
+        if (!capturing) {
+            spin.snapTo(0f)
+            return@LaunchedEffect
+        }
+        while (true) {
+            spin.snapTo(0f)
+            spin.animateTo(360f, tween(900, easing = LinearEasing))
+        }
+    }
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = if (capturing) {
@@ -2070,7 +2076,7 @@ private fun ScreenshotButton(
                 Canvas(
                     modifier = Modifier
                         .size(24.dp)
-                        .graphicsLayer { rotationZ = spin },
+                        .graphicsLayer { rotationZ = spin.value },
                 ) {
                     drawArc(
                         color = Color.White,

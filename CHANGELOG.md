@@ -1,5 +1,20 @@
 # 更新日志
 
+## [0.6.2] - 2026-12-21
+
+### 性能（截屏键的无限动画不再常驻空转，P10）
+- 截屏按钮的旋转动画原来是 `rememberInfiniteTransition + infiniteRepeatable`：遥控页是常驻页面，只要你在这一页，哪怕没在截屏，它也在按帧刷新（60fps 一直算角度、一直重绘那个圈）
+- 改成 `Animatable` + `LaunchedEffect(capturing)`：按下开始转、截完（含随后进编辑页）自动停，角度 `rotationZ = spin.value` 只在实际动画期间变化
+- 视觉没有变化，只是停止的时候不再空转
+
+### 结论：P11 不成立，不改代码（附依据）
+- 报告里把「ADB 短命令可与长任务并发跑在同一条 socket 上」标了待确认。这轮反查 dadb 2.0.0 的字节码，结论是**并发是库的设计能力，不是隐患**：
+  - `DadbImpl.connection()` 本身是 `synchronized`，取连接这一步天然串行
+  - 每条命令 `open()` 出一条独立的流，`AdbStreamImpl` 各自持 `localId/remoteId` 和自己的 `AdbMessageQueue`；读线程按 localId 把回包投递到对应队列，所以 `ping` 的回包不会被 `install` 的流吃掉
+  - 也就是说「短命令插到长任务中间」不会串包、不会错位
+- 我们自己的 `AdbManager.tick()` 本来也是 `activeOps == 0` 才 ping，等于再叠一层保护
+- 因此这一项按「收益低于风险」不动，报告里改为已确认
+
 ## [0.6.1] - 2026-12-21
 
 ### 重构（装/切输入法收成一份实现，P8）

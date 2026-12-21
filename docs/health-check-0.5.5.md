@@ -254,3 +254,13 @@ P7/P8 建议作为第二批（多电视令牌、抽 `ImeInstaller`），P9 单�
 - 顺带统一策略：已装只是不是默认 → 只切默认（遥控页以前每次重推整个内置 APK）
 - 验证：编译通过并装手机（0.6.1）；电视端未改，无需重装
 - 待用户回归：遥控页点输入法栏（未装 → 装；已装非默认 → 只切）、安装页「安装卡喵输入法」那一行、以及 `MANUAL_TIP`（电视不让 shell 改默认）分支
+
+### 第六批（0.6.2，2026-12-21）已完成
+- **P10 截屏键无限动画常驻 ✅** `ScreenshotButton()` 的 `rememberInfiniteTransition + infiniteRepeatable` 改为 `Animatable` + `LaunchedEffect(capturing)` 起停，`rotationZ = spin.value`。遥控页是常驻页面，之前不截屏时也在逐帧空转
+- **P11 ADB 并发 → 判定不成立，不改 ✅（待确认项关闭）**
+  - `DadbImpl.connection()` 是 `synchronized`，取连接串行
+  - 每条命令 `open()` 出独立流：`AdbStreamImpl(AdbMessageQueue, AdbWriter, maxPayload, localId, remoteId)`，读线程按 localId 投递回包，互不吃包
+  - `AdbManager.tick()` 也是 `activeOps == 0` 才 ping，再叠一层
+  - 结论：并发是库的设计能力，短命令不必为长任务让路；改动收益低于风险
+- 验证：编译通过并装手机（0.6.2）；IME 仍 0.1.6，电视端未改
+- 剩余：P12（`runCatching` 抹平失败原因）、P13（Release 未开 R8）、P14（`prepareIme` 硬编码延时）
