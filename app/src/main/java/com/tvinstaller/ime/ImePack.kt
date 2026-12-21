@@ -3,6 +3,7 @@ package com.tvinstaller.ime
 import android.content.Context
 import com.tvinstaller.adb.InstallOutcome
 import com.tvinstaller.adb.Installer
+import com.tvinstaller.util.Diag
 import dadb.Dadb
 import kotlinx.coroutines.delay
 import java.io.File
@@ -25,7 +26,9 @@ object ImePack {
 
     /** 查电视上有没有装、是不是默认。连接异常时返回 null（当作没查成功） */
     suspend fun probe(dadb: Dadb): ImePresence? {
-        val listed = runCatching { dadb.shell("pm list packages $PKG").output }.getOrNull()
+        val listed = runCatching { dadb.shell("pm list packages $PKG").output }
+            .onFailure { Diag.w("ime.probe/list", it) }
+            .getOrNull()
             ?: return null
         if (!listed.contains("package:$PKG")) return ImePresence.Missing
         val current = currentImeId(dadb) ?: return null
@@ -36,6 +39,7 @@ object ImePack {
     /** 电视此刻的默认输入法 id，例如 `com.sogou.inputmethod.iot/com.sogou.iot.SogouInputMethodService` */
     private suspend fun currentImeId(dadb: Dadb): String? =
         runCatching { dadb.shell("settings get secure default_input_method").output }
+            .onFailure { Diag.w("ime.probe/default", it) }
             .getOrNull()?.trim()
 
     /**
@@ -59,7 +63,10 @@ object ImePack {
     suspend fun setDefault(dadb: Dadb): Boolean {
         repeat(3) { attempt ->
             runCatching { dadb.shell("ime enable $COMPONENT") }
-            val r = runCatching { dadb.shell("ime set $COMPONENT") }.getOrNull()
+                .onFailure { Diag.w("ime.setDefault/enable#${attempt + 1}", it) }
+            val r = runCatching { dadb.shell("ime set $COMPONENT") }
+                .onFailure { Diag.w("ime.setDefault/set#${attempt + 1}", it) }
+                .getOrNull()
             val text = (r?.allOutput ?: "").lowercase()
             val accepted = r != null && r.exitCode == 0 &&
                 !text.contains("unknown input method") &&
@@ -68,7 +75,17 @@ object ImePack {
             // 以系统里真正生效的值为准，别只看命令回声
             val current = runCatching { dadb.shell("settings get secure default_input_method").output }
                 .getOrNull().orEmpty().trim()
-            if (current.startsWith(PKG)) return true
+            if (current.startsWith(PKG)) {
+                if (attempt > 0) Diag.w("ime.setDefault", "生效于第 ${attempt + 1} 轮")
+                return true
+            }
+            // 没生效：把命令回声与当前值一起留下，才能分清「shell 没权限改默认」与「组件不认识」
+            Diag.shellFail(
+                "ime.setDefault#${attempt + 1}",
+                r?.exitCode ?: -1,
+                r?.allOutput,
+            )
+            Diag.w("ime.setDefault#${attempt + 1}", "current=${current.ifBlank { "(空)" }} accepted=$accepted")
             if (!accepted && attempt == 2) return false
             delay(600)
         }

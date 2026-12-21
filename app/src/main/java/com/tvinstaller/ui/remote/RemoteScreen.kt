@@ -346,15 +346,11 @@ fun RemoteScreen(
                         return@launch
                     }
                     switchedNow = true
-                    // 刚切过去，电视那边输入法进程和 47231 端口要过一会儿才起来
-                    delay(400)
                 }
-                // 换过输入法就重建一条会话：旧的是绑在上一个输入法实例上的，写进去不会有人接
-                if (switchedNow) {
-                    AppGraph.ime.disconnect()
-                    delay(200)
-                }
-                val link = AppGraph.ime.ensureConnected(ip)
+                // 换过输入法就重建一条会话：旧的是绑在上一个输入法实例上的，写进去不会有人接。
+                // 端口要等电视端新实例起来才监听，靠 ensureConnected 多轮重试去等，不再用固定 delay 猜时间
+                if (switchedNow) AppGraph.ime.disconnectAndAwait()
+                val link = AppGraph.ime.ensureConnected(ip, attempts = if (switchedNow) 8 else 3)
                 if (link is ImeLinkState.Failed) {
                     toast("电视上点一下输入框，再点这里", isError = true)
                     return@launch
@@ -423,9 +419,8 @@ fun RemoteScreen(
                     toast("卡喵输入法已装好")
                     // 装完状态变了：把「已安装且是默认」写进缓存，不然输入条还停在「还没装」
                     imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
-                    // 输入法刚起来，等它把 47231 端口开出来再连
-                    delay(800)
-                    AppGraph.ime.ensureConnected(ip)
+                    // 输入法刚起来，端口还没监听：多轮重试去等，比固定等 800ms 更贴近真实情况
+                    AppGraph.ime.ensureConnected(ip, attempts = 8)
                 }
                 // 装上了但电视不让 shell 改默认：留在安装层里给一句手动提示，别把人推去配对（那个码这时候看不到）
                 ImeInstaller.Result.NeedManualSwitch -> {

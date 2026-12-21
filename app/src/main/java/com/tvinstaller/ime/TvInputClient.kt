@@ -207,6 +207,17 @@ class TvInputClient(private val prefs: Prefs) {
         connect(ip)
     }
 
+    /**
+     * 断开并**等旧会话真的收尾**，用于「刚换完输入法，要马上建新会话」的场景。
+     * 以前调用方是 disconnect() 后 delay(200)，靠猜时间；这里改成等 job 结束（关 socket 会让阻塞的读立刻抛错退出），
+     * 只留一个上限兜底，正常情况不等满。
+     */
+    suspend fun disconnectAndAwait(timeoutMs: Long = 1_500) {
+        val old = job
+        disconnect()
+        if (old != null) withTimeoutOrNull(timeoutMs) { old.join() }
+    }
+
     fun disconnect() {
         generation++          // 让正在跑的会话彻底退出
         job?.cancel()

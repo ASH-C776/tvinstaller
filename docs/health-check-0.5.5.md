@@ -264,3 +264,15 @@ P7/P8 建议作为第二批（多电视令牌、抽 `ImeInstaller`），P9 单�
   - 结论：并发是库的设计能力，短命令不必为长任务让路；改动收益低于风险
 - 验证：编译通过并装手机（0.6.2）；IME 仍 0.1.6，电视端未改
 - 剩余：P12（`runCatching` 抹平失败原因）、P13（Release 未开 R8）、P14（`prepareIme` 硬编码延时）
+
+### 第七批（0.6.3，2026-12-21）已完成
+- **P14 硬编码延时 ✅** `prepareIme()` 的 `delay(400)` / `delay(200)`、`installIme()` 的 `delay(800)` 全部去掉，改为按状态等：
+  - `TvInputClient.disconnectAndAwait()`：断开后等旧会话 job 真收尾（上限 1.5s 兜底）
+  - 切完/装完统一 `ensureConnected(ip, attempts = 8)`，每轮 700ms，端口一起来立刻返回
+- **P12 失败原因不再被抹平 ✅** 新增 `util/Diag.kt`（tag `MaomaoDiag`，只进日志不进 UI）：
+  - `ImePack.probe()/currentImeId()` 的 `runCatching` 补 `onFailure`
+  - `ImePack.setDefault()` 每轮失败记 `exit=… out=…` + 当时的 `default_input_method`，能区分「shell 无权限」与「组件不认识」
+  - `AdbManager` 的 Auth/Connect/Adb/IO 四类失败与 `Dadb.create` 阶段分别记录
+- 验证：编译通过并装手机（0.6.3）；IME 仍 0.1.6，电视端未改
+- 待用户回归：电视上用遥控器切走再手机上点输入框（应一次成功，无需点第二遍）
+- 剩余：**P13**（Release 未开 R8；IME 端 `Log.i` 偏密）——需要单独一轮做混淆后实测，不与功能改动混在一批

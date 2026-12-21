@@ -1,5 +1,20 @@
 # 更新日志
 
+## [0.6.3] - 2026-12-21
+
+### 改进（切/装输入法后不再靠"猜时间"等端口，P14）
+- 原来 `prepareIme()` 切完输入法 `delay(400)`、断开旧会话再 `delay(200)`，`installIme()` 装完 `delay(800)`——都是在等电视端新输入法实例把 47231 端口监听起来。慢电视上不够（于是"点一次没成，再点一次就好"），快电视上白等
+- 现在换成按状态等：
+  - `TvInputClient` 新增 `disconnectAndAwait()`：断开后**等旧会话真的收尾**（关 socket 让阻塞的读立刻抛错退出），只留 1.5s 上限兜底，不靠 sleep 猜
+  - 切完/装完统一走 `ensureConnected(ip, attempts = 8)`：连不上就 700ms 后重试，端口一起来就立刻返回
+- 快电视变成"立刻就连"，慢电视不再需要用户点第二遍
+
+### 可维护性（失败原因不再被 runCatching 吃掉，P12）
+- 新增 `util/Diag.kt`：统一往 logcat 打 `MaomaoDiag`，原则是**原因进日志、UI 只做分类展示**，不改任何 UI 文案和函数签名
+- `ImePack.probe()` / `currentImeId()`：查失败原来直接 `getOrNull()` 变 null，现在留下异常类型和 message
+- `ImePack.setDefault()`：以前只返回 `false`，看不出是「shell 没权限改默认」还是「组件不认识」。现在每轮失败都记 `exit=… out=…` 与当时的 `default_input_method` 实际值，成功但在第 2、3 轮才生效也会记一笔
+- `AdbManager.tryConnect()`：Auth / Connect / Adb / IO 四类失败分别打日志，加 `create` 阶段那三个 catch；UI 上仍是原来的分类文案
+
 ## [0.6.2] - 2026-12-21
 
 ### 性能（截屏键的无限动画不再常驻空转，P10）

@@ -3,6 +3,7 @@ package com.tvinstaller.adb
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import com.tvinstaller.util.Diag
 import dadb.AdbAuthException
 import dadb.AdbConnectException
 import dadb.AdbException
@@ -340,10 +341,13 @@ class AdbManager(private val appContext: Context) {
         val d = try {
             Dadb.create(ip, port, keyPair, connectTimeout = CONNECT_TIMEOUT_MS, socketTimeout = SOCKET_TIMEOUT_MS)
         } catch (e: AdbConnectException) {
+            Diag.w("adb.create/connect ip=$ip:$port", e)
             return ConnectResult.Fail("无法连接 $ip:$port（请确认电视已开启 ADB 调试、IP 正确且在同一局域网）")
         } catch (e: AdbException) {
+            Diag.w("adb.create/adb ip=$ip:$port", e)
             return ConnectResult.Fail(e.message ?: "连接失败")
         } catch (e: IOException) {
+            Diag.w("adb.create/io ip=$ip:$port", e)
             return ConnectResult.Fail(e.message ?: "连接失败")
         }
         return try {
@@ -351,15 +355,19 @@ class AdbManager(private val appContext: Context) {
             d.shell("echo ok").allOutput
             ConnectResult.Ok(d)
         } catch (e: AdbAuthException) {
+            Diag.w("adb.tryConnect/auth ip=$ip", e)
             runCatching { d.close() }
             ConnectResult.Auth
         } catch (e: AdbConnectException) {
+            Diag.w("adb.tryConnect/connect ip=$ip", e)
             runCatching { d.close() }
             ConnectResult.Fail("无法连接 $ip:$port（请确认电视已开启 ADB 调试、IP 正确且在同一局域网）")
         } catch (e: AdbException) {
+            Diag.w("adb.tryConnect/adb ip=$ip", e)
             runCatching { d.close() }
             ConnectResult.Fail(e.message ?: "连接失败")
         } catch (e: IOException) {
+            Diag.w("adb.tryConnect/io ip=$ip", e)
             runCatching { d.close() }
             ConnectResult.Fail(e.message ?: "连接失败")
         }
