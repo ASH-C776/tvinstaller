@@ -1,5 +1,25 @@
 # 更新日志
 
+## [0.6.4] - 2026-12-21
+
+### 构建与日志（P13，最后一条）
+
+**Release 真开 R8。** `isMinifyEnabled = false` 一直是「规则挂着不用」，release 包和内嵌的输入法包一起吃着冗余。现在开启代码压缩，`proguard-rules.pro` 从空文件改成有内容的规则（保留行号、注解签名、`dadb.Dadb` 入口），**故意不写兜底 keep**，靠实测证明没被裁掉。
+
+- 体积：debug 11.41 MB → **release 2.10 MB**（-82%）
+- 冒烟测试（真实跑，不是只看编译过）：临时用 `applicationIdSuffix = ".r8test"` 装成独立包名，不碰你手机上正在用的那份。结果为
+  - 冷启动 918ms，无 `FATAL` / `NoClassDefFound` / `VerifyError`
+  - Compose 界面完整渲染
+  - 写入电视 IP 后**真的连上了电视**（状态条「已连接」绿条，`/proc/net/tcp` 有到 192.168.31.84:5555 的 ESTABLISHED），说明 dadb + 协程 + okhttp 在混淆后照常工作（连接建立过程里的 `echo ok` shell 也跑通了）
+  - 测完已卸载测试包，临时配置全部撤掉
+- 资源压缩（`shrinkResources`）故意没开：assets 里的 `maomao-ime.apk` 是运行时读的，先只动代码侧，少一个变量
+
+**输入法端日志降噪（IME 0.1.7）。**
+- `applyText` 原来逐键打一条，现在只在**失败**或**耗时 > 120ms** 时留痕；`echo field len=` 改为 `setprop log.tag.MaomaoIme DEBUG` 才打（`Log.isLoggable`）
+- 失败与异常类的日志（限流、绑定失败、切输入法失败）保持原样，排障不受影响
+- 电视已装 0.1.7 并复核仍是默认输入法，测试页显示「卡喵输入法 · 已绑定手机」
+- 按约定同步：新的输入法包已随手机端 0.6.4 打进 assets
+
 ## [0.6.3] - 2026-12-21
 
 ### 改进（切/装输入法后不再靠"猜时间"等端口，P14）

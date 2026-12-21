@@ -276,3 +276,13 @@ P7/P8 建议作为第二批（多电视令牌、抽 `ImeInstaller`），P9 单�
 - 验证：编译通过并装手机（0.6.3）；IME 仍 0.1.6，电视端未改
 - 待用户回归：电视上用遥控器切走再手机上点输入框（应一次成功，无需点第二遍）
 - 剩余：**P13**（Release 未开 R8；IME 端 `Log.i` 偏密）——需要单独一轮做混淆后实测，不与功能改动混在一批
+
+### 第八批（0.6.4 / IME 0.1.7，2026-12-21）已完成 —— 报告 14 条全部收口
+- **P13 Release 开启 R8 ✅** `isMinifyEnabled = true`，`proguard-rules.pro` 从空文件改为「保留行号 + 注解签名 + `dadb.Dadb` 入口」，故意不写兜底 keep
+  - 体积：debug 11.41 MB → release **2.10 MB**
+  - 冒烟测试做法：临时 `applicationIdSuffix = ".r8test"` + `isDebuggable`，装成独立包名，往 prefs 写电视 IP 后跑真实连接；结果冷启动 918ms、无 FATAL/NoClassDefFound、Compose 渲染正常、状态条显示「已连接」且 `/proc/net/tcp` 有到电视 5555 的 ESTABLISHED。测完卸载、配置全部撤掉
+  - `shrinkResources` 未开（assets 里的 ime apk 运行时读，避免多一个变量）
+- **P13 输入法日志降噪 ✅（IME 0.1.7）** `applyText` 只在失败或 `cost > 120ms` 时打；`echo field len=` 改为 `Log.isLoggable(TAG, DEBUG)` 才打；失败/限流类日志保持
+  - 电视已装并复核 `default_input_method` 仍是卡喵，TestForm 面板正常
+- 剩余项：无（P1–P14 全部处理完，其中 P6 的「绑单网卡」与 P9 的「拆 1180 行函数」按报告结论不做）
+- 下一步可选：报告里那三条未加埋点（按键端到端延迟、静止 5s gfxinfo、cacheDir 体积）

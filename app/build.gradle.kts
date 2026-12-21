@@ -7,7 +7,7 @@ plugins {
 }
 
 // 版本号三段数字，versionCode 用公式 major*10000 + minor*100 + patch（与客户端 parseVersionCode 一字不差）
-val appVersionName = "0.6.3"
+val appVersionName = "0.6.4"
 val appVersionCode = appVersionName
     .split(".")
     .map { it.toInt() }
@@ -61,7 +61,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // P13：原来 false，等于 proguard 规则挂着不用，包体积和内嵌 APK 都吃在这上面
+            isMinifyEnabled = true
+            // 资源压缩暂不一起开：assets 里的 maomao-ime.apk 是运行时读的，先只做代码侧，减小变量
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
