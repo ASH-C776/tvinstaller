@@ -303,3 +303,8 @@ P7/P8 建议作为第二批（多电视令牌、抽 `ImeInstaller`），P9 单�
 - **切块 2 ✅**（0.6.7）顶栏（标题 + 帮助按钮 + 状态条，原 797–833 行）搬到 `ui/remote/RemoteTopBar.kt`；`HelpIcon` 一并搬走（只被顶栏用，留在原处得改成 internal）。坐标通过 `onTopMeasured / onStatusBottomMeasured` 回调交回页面，顶栏自身不持状态
   - `RemoteScreen.kt` 2117 → 2059 行（累计 2216 → 2059）
   - 编译通过、装机无崩溃；待用户点浮层与感叹号确认外观
+
+- **切块 3 ✅**（0.6.8）输入条（原 814–857 行）搬到 `ui/remote/RemoteImeBar.kt`：纵向三个坐标以 `gapTopPx / gapBottomPx / contentTopPx`（窗口 px）传入，`align(TopStart)` 由页面经 `modifier` 给；组件内自己算「空隙正中 + 夹进空隙 + 至少留 4dp」，空隙未测量到时退回贴状态条下。回车行为不变（commit + nextField，不清空手机输入框）
+  - `RemoteScreen.kt` 2059 → 2038 行（累计 2216 → 2038）
+  - 编译通过、装机无崩溃；待用户目视确认输入条仍在原空隙居中
+- 下一片：③底部工具条（`DirectionTrack`/`ActionPill`/`VolumeKey`/`ToolKey`/`ScreenshotButton`/`HomeGlyph` 已是独立 private 函数，搬的是它们外面的排布与手势接线）

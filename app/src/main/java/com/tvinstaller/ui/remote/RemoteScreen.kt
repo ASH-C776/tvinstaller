@@ -812,49 +812,28 @@ fun RemoteScreen(
             )
 
             /* ---------- 电视输入条：浮在「连接状态条」与「关机/截屏」之间居中 ---------- */
-            val barHeightPx = with(density) { TvInputBarHeight.toPx() }
-            val gapTop = statusBottomWin
-            val gapBottom = topKeyTopWin
-            val gapCenter = if (gapTop > 0f && gapBottom > gapTop) (gapTop + gapBottom) / 2f else 0f
-            val barTopPx = when {
-                gapCenter > 0f ->
-                    (gapCenter - barHeightPx / 2f)
-                        .coerceAtLeast(gapTop + with(density) { 4.dp.toPx() })
-                        .coerceAtMost(
-                            (gapBottom - barHeightPx - with(density) { 4.dp.toPx() })
-                                .coerceAtLeast(gapTop + with(density) { 4.dp.toPx() })
-                        )
-                else -> gapTop
-            }
-            if (barTopPx > 0f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 16.dp)
-                        .offset(y = with(density) { (barTopPx - contentTopWin).toDp() }),
-                ) {
-                    TvInputBar(
-                        state = imeBar,
-                        text = imeText,
-                        onTextChange = {
-                            imeText = it
-                            lastLocalEditMs = System.currentTimeMillis()
-                            AppGraph.ime.sendText(it)
-                        },
-                        // 点一下的分派全在 onImeBarTap 里：不是默认就切回、没装就引导装、没框就提示
-                        onTap = { onImeBarTap() },
-                        focusSignal = imeFocusTick,
-                        onSend = {
-                            // 回车 = 把这一格落定，再请求电视走到下一格。
-                            // 不清空手机输入框：切框成功时电视会把新框内容 echo 回来，
-                            // 切不动时手机内容和电视保持一致，不会出现「手机空了、电视还有字」。
-                            AppGraph.ime.commit(imeText)
-                            AppGraph.ime.nextField()
-                        },
-                    )
-                }
-            }
+            RemoteImeBar(
+                state = imeBar,
+                text = imeText,
+                onTextChange = {
+                    imeText = it
+                    lastLocalEditMs = System.currentTimeMillis()
+                    AppGraph.ime.sendText(it)
+                },
+                onTap = { onImeBarTap() },
+                focusSignal = imeFocusTick,
+                onSend = {
+                    // 回车 = 把这一格落定，再请求电视走到下一格。
+                    // 不清空手机输入框：切框成功时电视会把新框内容 echo 回来，
+                    // 切不动时手机内容和电视保持一致，不会出现「手机空了、电视还有字」。
+                    AppGraph.ime.commit(imeText)
+                    AppGraph.ime.nextField()
+                },
+                gapTopPx = statusBottomWin,
+                gapBottomPx = topKeyTopWin,
+                contentTopPx = contentTopWin,
+                modifier = Modifier.align(Alignment.TopStart),
+            )
 
             /* ---------- 两条分界线现在作为布局元素放在三段 Column 里，保证线距严格相等 ---------- */
 
