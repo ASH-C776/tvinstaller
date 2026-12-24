@@ -1,5 +1,27 @@
 # 更新日志
 
+## [0.6.9] - 2026-12-24
+
+### 重构（S1：建立令牌层，零调用点改动）
+
+依据 `docs/ui-native-audit-0.6.8.md` 的执行路线第 1 步。**只新增定义，没有任何调用点被改动**，外观与行为与 0.6.8 完全一致。
+
+- 新增 `ui/theme/Dimens.kt`
+  - `Spacing`：4 / 8 / 12 / 16 / 24 / 32（现项目有 47 种 dp 字面量）
+  - `Corner`：2 / 8 / 12 / 16 / 22（遥控键）/ 28（弹层顶角）；`Radius.Pill = 50`
+  - `AppShapes`（M3 Shapes 角色映射，**故意未接进 MaterialTheme**——接进去会让 Button/Card 默认形状立刻从胶囊变 12dp，属可见变化，留到 S6）
+  - `KeyShape`、`KeyBorderWidth = 1.5dp`
+  - `Alpha`：`Scrim 0.30`（现有 0.28/0.30/0.32 三个值取中间值）、`Disabled 0.38`（M3 建议值，现有 0.35/0.4）、`KeyBorder 0.45`、`SecondaryText 0.75`
+  - `scrimColor()`
+- 新增 `ui/theme/KeyPalette.kt`：`KeyPalette(purple/teal/brick/blue/onKey/border)` + `keyPalette()`，做法与既有 `statusPalette()` 一致；键面四色不再需要 `if (dark) DarkKeyX else LightKeyX` 散写三处
+- 新增 `ui/theme/Surfaces.kt`：`panelSurface()`，给 `TvInputBar` 那个硬编码 `0xFF2E333C` 一个归属
+- `ui/theme/Color.kt`：新增 `LightOnKey/DarkOnKey`、`LightKeyBorder/DarkKeyBorder`（两套主题当前都取白，命名是为了以后只改一处）
+- `ui/theme/Theme.kt`：`AppTypography` 补 `displayLarge/Medium/Small`、`headlineLarge/Medium/Small` 六个角色（当前无人使用，组件仍走默认，无视觉变化）
+
+编译通过（`BUILD SUCCESSFUL`），0.6.9 debug 包已出。手机 `192.168.31.145:5555` 此刻无线调试已关（`cannot connect: 10061`，mDNS 也扫不到），**本轮未装机**；因无行为改动，不影响使用，等手机 ADB 恢复后同步安装即可。
+
+踩坑记录：KDoc 里写了 `display*/headline*`，其中的 `*/` 提前闭合了块注释，导致 `Theme.kt` 后面十几行被当成代码、报一串语法错——注释里不要出现成对的 `*` 与 `/`。
+
 ## [0.6.8] - 2026-12-21
 
 ### 重构（P9 切片 3：输入条独立成 `RemoteImeBar`）

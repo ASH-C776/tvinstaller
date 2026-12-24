@@ -61,3 +61,11 @@ val DarkChipText = Color(0xFFC3C8CF)
 // 这些底色本身就是浅色调，压深字才是正确用法（白字只在深色按键上继续用）。
 val StatusInk = Color(0xFF23272C)
 
+// ============ 遥控键上的文字 / 描边 ============
+// 键面（紫/青/砖/蓝）两套主题都偏深，白字在两种主题下都过 4.5:1，所以两套取同一个值；
+// 单独命名是为了以后键面色调整时只改这里，不必再回头搜 29 处 Color.White。
+val LightOnKey = Color(0xFFFFFFFF)
+val DarkOnKey = Color(0xFFFFFFFF)
+val LightKeyBorder = Color(0xFFFFFFFF)
+val DarkKeyBorder = Color(0xFFFFFFFF)
+

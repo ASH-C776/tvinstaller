@@ -66,8 +66,18 @@ private val DarkColorScheme = darkColorScheme(
  * 字号体系：之前全项目没有 Typography，字号靠各处 `fontSize = xx.sp` 覆盖，
  * 出现过 11sp 这种低于可读下限的小字。这里把常用档位定死：
  *   正文 16sp / 次要 14sp / 说明 12.5sp / 极小 12sp（不再用 11sp）
+ *
+ * S1 补齐了 display 与 headline 五种角色（现在是空的，组件回落到默认值）：
+ * 本 App 暂时用不到这么大字号，补上是为了让「用了哪个角色」这件事在全项目里可查，
+ * 不出现「想用大标题却只能手写 32sp」的口子。
  */
 private val AppTypography = Typography(
+    displayLarge = TextStyle(fontSize = 57.sp, lineHeight = 64.sp),
+    displayMedium = TextStyle(fontSize = 45.sp, lineHeight = 52.sp),
+    displaySmall = TextStyle(fontSize = 36.sp, lineHeight = 44.sp),
+    headlineLarge = TextStyle(fontSize = 32.sp, lineHeight = 40.sp),
+    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 36.sp),
+    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 32.sp),
     titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
     titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
     titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
