@@ -1,5 +1,24 @@
 # 更新日志
 
+## [0.6.11] - 2026-12-24
+
+### 样式（S3：底栏两枚图标换 Material outlined 矢量）
+
+只换底栏「安装 / 设置」两枚图标的画法，函数签名、调用点、尺寸、颜色来源、点击区域全部不变。
+
+- 新增 `res/drawable/ic_nav_install.xml`、`res/drawable/ic_nav_settings.xml`
+  - 取自本地素材库 `material-design-icons-4.0.0` 的 `file/download`、`action/settings` 的 **outlined** 变体（Apache 2.0），24dp 栅格、2dp 描边基准
+  - 填充色写死在矢量里，实际颜色由 Compose `Icon(tint = …)` 覆盖，跟随主题
+  - 这是本项目首次在 `res/drawable` 放业务图标（此前只有启动图标 PNG）
+- `ui/components/NavIcons.kt`：`InstallNavIcon` / `SettingsNavIcon` 内部由 `Canvas + Path` 手绘改为 `Icon(painterResource(…))`
+  - 删除因此不再使用的 `iconStroke()` 与 `Canvas / Path / Offset / Stroke / cos / sin` 等 import
+  - `contentDescription` 仍为 `null`，与手绘版一致（不做无障碍改造）
+  - 尺寸仍由调用点 `Modifier.size(NavIconSize)` = 28dp 决定，**没有改成 24dp**：24dp 是矢量栅格，图标在底栏的显示尺寸与占位保持原样
+
+观感差异（预期内）：托盘图标从「U 形托盘 + 箭头」变成官方下载符号「箭头 + 底部横杠」；齿轮从「圆环 + 8 根圆头短齿」变成官方轮廓齿轮（齿形更细密、中心孔更小）。两枚图标描边粗细现在与同屏 `Icons.*` 一致。
+
+编译通过（`BUILD SUCCESSFUL`），0.6.11 已装手机（USB 序列号 `K7ROP7N7ZDTO7XAU`），启动无 FATAL，底栏截图自查两枚图标均已生效。
+
 ## [0.6.10] - 2026-12-24
 
 ### 样式（S2：输入条与连接状态条同屏收口）

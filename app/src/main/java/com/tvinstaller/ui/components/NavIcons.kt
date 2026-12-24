@@ -1,80 +1,41 @@
 package com.tvinstaller.ui.components
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import kotlin.math.cos
-import kotlin.math.sin
+import androidx.compose.ui.res.painterResource
+import com.tvinstaller.R
 
 /**
- * 底部悬浮导航三枚线性图标（无文字标签）。
- * 统一规矩：28dp 画布、线宽 = 画布宽 8%（约 2.2dp）、端点圆头、三枚图标视觉重量一致，
- * 与遥控页 Material 图标同观感。
+ * 底部悬浮导航两枚图标：改用 Material icons **outlined** 的矢量（24dp 栅格、2dp 描边基准）。
+ *
+ * 为什么换：原手绘版（托盘 + 环形 8 齿齿轮）线宽是「画布宽 × 8%」，缩到 28dp 后约 2.2dp，
+ * 而同屏 Material 图标是固定 2dp；两套描边比例放一起，粗细和端点收口都不一样。
+ * 现在直接用官方矢量，与 `Icons.*` 同族。
+ *
+ * 尺寸不由本文件决定：调用点传 `Modifier.size(NavIconSize)`（28dp），
+ * `Icon` 只在没有指定尺寸时才回落到 24dp，所以底栏占位与点击区域保持原样。
+ * `contentDescription = null`：原手绘版本没有语义，这里不新增（底栏是无文字图标按钮，
+ * 语义化属于无障碍改造，不在本轮范围）。
  */
-private fun DrawScope.iconStroke(color: Color, ratio: Float = 0.08f): Stroke =
-    Stroke(width = size.width * ratio, cap = StrokeCap.Round, join = StrokeJoin.Round)
-
-/** 安装：托盘 + 向下箭头（「装进电视」的隐喻） */
 @Composable
 fun InstallNavIcon(tint: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val s = iconStroke(tint)
-        val tray = Path().apply {
-            moveTo(w * 0.15f, h * 0.60f)
-            lineTo(w * 0.15f, h * 0.86f)
-            lineTo(w * 0.85f, h * 0.86f)
-            lineTo(w * 0.85f, h * 0.60f)
-        }
-        drawPath(tray, tint, style = s)
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.5f, h * 0.12f),
-            end = Offset(w * 0.5f, h * 0.48f),
-            strokeWidth = s.width,
-            cap = StrokeCap.Round,
-        )
-        val head = Path().apply {
-            moveTo(w * 0.30f, h * 0.32f)
-            lineTo(w * 0.5f, h * 0.52f)
-            lineTo(w * 0.70f, h * 0.32f)
-        }
-        drawPath(head, tint, style = s)
-    }
+    Icon(
+        painter = painterResource(R.drawable.ic_nav_install),
+        contentDescription = null,
+        tint = tint,
+        modifier = modifier,
+    )
 }
 
-/** 设置：齿轮（环 + 8 齿 + 中心孔） */
+/** 设置：Material outlined 齿轮（`action/settings`） */
 @Composable
 fun SettingsNavIcon(tint: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val s = iconStroke(tint)
-        val cx = w / 2f
-        val cy = h / 2f
-        val rRing = w * 0.29f
-        val rOuter = w * 0.40f
-        for (i in 0 until 8) {
-            val a = Math.toRadians((i * 45).toDouble())
-            val dx = cos(a).toFloat()
-            val dy = sin(a).toFloat()
-            drawLine(
-                color = tint,
-                start = Offset(cx + dx * rRing * 0.8f, cy + dy * rRing * 0.8f),
-                end = Offset(cx + dx * rOuter, cy + dy * rOuter),
-                strokeWidth = s.width * 1.6f,
-                cap = StrokeCap.Round,
-            )
-        }
-        drawCircle(color = tint, radius = rRing, center = Offset(cx, cy), style = s)
-        drawCircle(color = tint, radius = w * 0.09f, center = Offset(cx, cy), style = s)
-    }
+    Icon(
+        painter = painterResource(R.drawable.ic_nav_settings),
+        contentDescription = null,
+        tint = tint,
+        modifier = modifier,
+    )
 }

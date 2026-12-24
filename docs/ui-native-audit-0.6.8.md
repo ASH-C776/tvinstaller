@@ -147,3 +147,13 @@
 - 编译通过；0.6.10 已装手机（USB `K7ROP7N7ZDTO7XAU`），启动无 FATAL
 - 未动：状态条内「重试」小胶囊仍是 8dp（不在本轮范围）、波纹/clip（S5）、图标（S3/S4）
 - 下一步 S3：底栏两枚图标换 outlined 矢量（`file/download`、`action/settings`），24dp，一次编译 + 目视
+
+### S3（0.6.11，2026-12-24）已完成 · 底栏图标 outlined 化
+- 新增 `res/drawable/ic_nav_install.xml`（`file/download` outlined）、`res/drawable/ic_nav_settings.xml`（`action/settings` outlined），均取自 `D:\work buddy\图标\material-design-icons-4.0.0`（Apache 2.0），24dp 栅格
+- `NavIcons.kt`：`InstallNavIcon` / `SettingsNavIcon` 由 `Canvas + Path` 改为 `Icon(painterResource(...), tint = tint)`；删除 `iconStroke()` 及 `Canvas / Path / Offset / Stroke / StrokeCap / StrokeJoin / DrawScope / cos / sin` import
+- 保持：函数签名 `(tint: Color, modifier: Modifier = Modifier)`、调用点 `BottomNavBar.kt:83-84`、`NavIconSize = 28dp`、`contentDescription = null`、颜色来源（调用方传 tint）
+- 尺寸结论：24dp 只是矢量栅格；底栏**显示尺寸仍 28dp**，未改 `NavIconSize`，故占位与点击区域零变化。若要求视觉也 24dp，属新需求，需单独批准
+- 编译通过（两次：换图标后一次、升版 0.6.11 后一次）；0.6.11 已装手机 `K7ROP7N7ZDTO7XAU`，`versionName=0.6.11`，启动无 FATAL；adb `screencap` 自查底栏两枚图标已生效、描边与同屏 `Icons.*` 一致
+- 观感变化（预期）：安装图标由「U 形托盘 + 箭头」变官方下载符号；设置图标由「圆环 + 8 齿」变官方轮廓齿轮
+- 未动：其他任何图标（OK 键、方向环、电源、相机、喇叭、主页、回车、感叹号）、布局、逻辑、波纹/clip、`AppShapes`
+- 下一步 S4：处理 `NavIcons` 之外剩下的自绘图标（电源/相机/喇叭/主页），仍按 outlined 与 24dp 栅格对齐——是否包含 OK 键与方向环待确认
