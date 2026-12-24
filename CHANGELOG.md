@@ -1,5 +1,29 @@
 # 更新日志
 
+## [0.6.15] - 2026-12-24
+
+### 样式（低风险批：顶栏问号、回车矢量、3 处 12sp、禁用态令牌）
+
+- 顶栏帮助入口由手绘「圆圈 + 感叹号」改为 Material outlined 问号：新增 `res/drawable/ic_help_question.xml`
+  - 素材真源：`material-design-icons-4.0.0/src/action/help_outline/materialiconsoutlined/24px.svg`（圆环 + 问号）
+  - 未用 `action/info` 替代；`action/help`（实心圆底挖问号）与 `action/info` 仅作候选对比后排除
+  - `ui/remote/RemoteTopBar.kt` 的 `HelpIcon`：`Canvas(size 20dp)` → `Icon(size 24dp)`
+  - 依据：`help_outline` 圆环外径占 24 栅格中的 20，显示 24dp 时视觉外径 20dp，与改前手绘同尺寸；线宽 2/24 ≈ 8.3%，接上原 8% 线条语言
+  - 34dp 触控热区、`clip(CircleShape)`、`clickable`、`contentDescription = null` 全部保持原样
+  - SVG 里的隐式重复命令（`s` 后连写多组参数）已展开为显式 `s`，语义等价，避免 VectorDrawable 解析歧义
+- 输入条回车键由手绘「↵」改为 Material outlined 版：新增 `res/drawable/ic_enter_return.xml`
+  - 素材真源：`src/hardware/keyboard_return/materialiconsoutlined/24px.svg`
+  - `ui/remote/TvInputBar.kt` 的 `EnterButton`：`Canvas(size 17dp)` → `Icon(size 18dp)`
+  - 依据：该图墨迹在 24 栅格里占 19×12，显示 18dp 时约 14.3×9dp，高度接近改前手绘的 9.9dp
+  - 36dp 按钮尺寸、12dp 圆角、背景/tint 取值、启用与禁用分支、点击回调均未变
+- 3 处 `fontSize = 10.sp` → `12.sp`（`ui/remote/RemoteScreen.kt`：`ActionPill` 文案、`ToolKey` 标签、截屏键「截屏/截屏中」），其余 36 处字号覆盖未动
+- 禁用态统一到 `Alpha.Disabled`（0.38，S1 建的令牌，此前无人调用）
+  - `ui/remote/RemoteScreen.kt` 5 处 `graphicsLayer` 的 `else 0.4f` → `else Alpha.Disabled`（OK 键、主页键、音量键、电源键、截屏键）
+  - `ui/remote/TvInputBar.kt` 回车键禁用时文字色 `alpha = 0.35f` → `Alpha.Disabled`
+  - 启用/禁用判定条件、点击逻辑、业务状态未动
+
+编译通过并已装机（`192.168.31.145:5555`，`versionName=0.6.15`），启动无 FATAL；顶栏问号与回车矢量在真机正常渲染（未出现矢量解析失败）。
+
 ## [0.6.14] - 2026-12-24
 
 ### 修复（安装弹层入场时卡片被撑高导致跳动）

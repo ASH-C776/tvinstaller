@@ -1,6 +1,5 @@
 package com.tvinstaller.ui.remote
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,17 +10,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -83,40 +81,24 @@ internal fun RemoteTopBar(
     }
 }
 
-/** 顶栏右上角的圆形感叹号入口 */
+/** 顶栏右上角的圆形问号入口（Material outlined `action/help_outline`，24dp 栅格） */
 @Composable
 private fun HelpIcon(onClick: () -> Unit) {
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = Modifier
-            .size(34.dp)               // 触控热区，视觉主体只有 20dp
+            .size(34.dp)               // 触控热区，视觉主体仍是 20dp 圆环
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(20.dp)) {
-            // 与底栏图标同一套线条语言：8% 圆头描边、无填充
-            val sw = size.width * 0.08f
-            val ring = size.minDimension / 2f - sw / 2f
-            drawCircle(
-                color = tint,
-                radius = ring,
-                center = center,
-                style = Stroke(width = sw, cap = StrokeCap.Round),
-            )
-            val cx = center.x
-            drawLine(
-                color = tint,
-                start = Offset(cx, size.height * 0.30f),
-                end = Offset(cx, size.height * 0.54f),
-                strokeWidth = sw,
-                cap = StrokeCap.Round,
-            )
-            drawCircle(
-                color = tint,
-                radius = sw * 0.62f,
-                center = Offset(cx, size.height * 0.70f),
-            )
-        }
+        // 24dp 栅格里圆环外径占 20/24，显示 24dp 时视觉外径正好 20dp，与改前手绘同尺寸；
+        // 线宽 2/24 ≈ 8.3%，也接上原来 8% 的线条语言。
+        Icon(
+            painter = painterResource(R.drawable.ic_help_question),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(24.dp),
+        )
     }
 }

@@ -109,6 +109,7 @@ import com.tvinstaller.ime.ImeStage
 import com.tvinstaller.ime.imeBarState
 import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.components.ConnectionStatusBar
+import com.tvinstaller.ui.theme.Alpha
 import com.tvinstaller.ui.theme.DarkKeyBrick
 import com.tvinstaller.ui.theme.DarkKeyPurple
 import com.tvinstaller.ui.theme.DarkKeyTeal
@@ -1080,7 +1081,7 @@ fun RemoteScreen(
                             scaleY = okScale
                             translationX = dragXs + snapX
                             translationY = dragYs + snapY
-                            alpha = if (connected) 1f else 0.4f
+                            alpha = if (connected) 1f else Alpha.Disabled
                         },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1156,7 +1157,7 @@ fun RemoteScreen(
                                 scaleX = homeScale
                                 scaleY = homeScale
                                 rotationZ = homeTilt
-                                alpha = if (connected) 1f else 0.4f
+                                alpha = if (connected) 1f else Alpha.Disabled
                             },
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1409,7 +1410,7 @@ private fun ActionPill(
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = text,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1557,7 +1558,7 @@ private fun VolumeKey(
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    alpha = if (enabled) 1f else 0.4f
+                    alpha = if (enabled) 1f else Alpha.Disabled
                 },
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -1765,7 +1766,7 @@ private fun ToolKey(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (enabled) 1f else 0.4f
+                alpha = if (enabled) 1f else Alpha.Disabled
             }
             .pointerInput(enabled, holdMillis) {
                 if (!enabled) return@pointerInput
@@ -1791,7 +1792,7 @@ private fun ToolKey(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = label,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color.White,
             )
@@ -1860,7 +1861,7 @@ private fun ScreenshotButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (enabled) 1f else 0.4f
+                alpha = if (enabled) 1f else Alpha.Disabled
             }
             .clickable(
                 interactionSource = interactionSource,
@@ -1898,7 +1899,7 @@ private fun ScreenshotButton(
             Text(
                 text = if (capturing) "截屏中" else "截屏",
                 color = Color.White,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
         }

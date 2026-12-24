@@ -1,6 +1,5 @@
 package com.tvinstaller.ui.remote
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -16,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,19 +31,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tvinstaller.R
 import com.tvinstaller.ime.ImeBarState
 import com.tvinstaller.ime.ImeStage
+import com.tvinstaller.ui.theme.Alpha
 import com.tvinstaller.ui.theme.Corner
 import com.tvinstaller.ui.theme.panelSurface
 import com.tvinstaller.ui.theme.statusPalette
@@ -182,13 +183,13 @@ fun TvInputBar(
     }
 }
 
-/** 右侧回车键：圆角方框（跟主页键同一套圆角语言），里面是「↵」回车箭头 */
+/** 右侧回车键：圆角方框（跟主页键同一套圆角语言），里面是 Material outlined 的「↵」 */
 @Composable
 private fun EnterButton(enabled: Boolean, onClick: () -> Unit) {
     val tint = if (enabled) {
         MaterialTheme.colorScheme.onPrimary
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = Alpha.Disabled)
     }
     val bg = if (enabled) {
         MaterialTheme.colorScheme.primary
@@ -204,38 +205,14 @@ private fun EnterButton(enabled: Boolean, onClick: () -> Unit) {
             .then(if (enabled) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(17.dp)) {
-            val w = size.width
-            val sw = w * 0.105f
-            // ↵：从右上折下来，再向左走，末端是一个朝左的箭头
-            val path = androidx.compose.ui.graphics.Path().apply {
-                moveTo(w * 0.80f, w * 0.24f)
-                lineTo(w * 0.80f, w * 0.62f)
-                lineTo(w * 0.24f, w * 0.62f)
-            }
-            drawPath(
-                path = path,
-                color = tint,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = sw,
-                    cap = StrokeCap.Round,
-                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                ),
-            )
-            // 箭头两撇
-            drawLine(
-                color = tint,
-                start = Offset(w * 0.24f, w * 0.62f),
-                end = Offset(w * 0.44f, w * 0.42f),
-                strokeWidth = sw, cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = tint,
-                start = Offset(w * 0.24f, w * 0.62f),
-                end = Offset(w * 0.44f, w * 0.82f),
-                strokeWidth = sw, cap = StrokeCap.Round,
-            )
-        }
+        // 24dp 栅格里箭头墨迹占 19×12，显示 18dp 时约 14.3×9dp：
+        // 高度接近改前手绘的 9.9dp，宽度按库图真实比例展开，不挤压 36dp 按钮。
+        Icon(
+            painter = painterResource(R.drawable.ic_enter_return),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

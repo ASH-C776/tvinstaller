@@ -200,3 +200,20 @@
   - 已装/未装两种状态本来就是 2 行，所以最终高度不变，只有首帧从 1 行变 2 行
 - 未动：`AppSheet` 结构、`tween(260)`、遮罩 `alpha`、拖拽关闭、`imeBarState` 文案表
 - 编译通过；0.6.14 未装机（手机 `.145:5555` 连接被拒，`adb mdns` 只剩 `.173` 与电视）
+
+### S7（0.6.15，2026-12-24）已完成 · 低风险批：顶栏问号 + 回车矢量 + 3 处 12sp + 禁用态令牌
+- **素材核实（事实）**：`src/action/` 下帮助类目录实有 `help`、`help_outline`、`help_center`、`info`、`info_outline`、`question_answer`
+  - `action/help_outline/materialiconsoutlined/24px.svg`（383B）：外圆环 2→22 + 问号，线宽 2 → 选定
+  - `action/help/materialiconsoutlined/24px.svg`（408B）：实心圆底挖空问号，属「实心圆」观感，作为候选排除
+  - `action/info*`：语义是「信息」，用户明确禁止顶替，未用
+- **顶栏改动**：`RemoteTopBar.kt` 的 `HelpIcon` 由 `Canvas(size 20dp)` 改 `Icon(painterResource(R.drawable.ic_help_question), size 24dp, tint=onSurfaceVariant)`
+  - 尺寸依据：`help_outline` 圆环外径占栅格 20/24，24dp 显示 → 视觉外径 20dp（与改前手绘一致）；线宽 2/24≈8.3% 与原 8% 对齐
+  - 34dp 热区 / `clip(CircleShape)` / `clickable` / `contentDescription = null` 未变
+  - 新增 `ic_help_question.xml`：SVG 的隐式重复命令已展开为显式 `s`，避免解析歧义
+- **回车改动**：`TvInputBar.kt` 的 `EnterButton` 由 `Canvas(size 17dp)` 改 `Icon(painterResource(R.drawable.ic_enter_return), size 18dp, tint=同前)`
+  - 素材：`src/hardware/keyboard_return/materialiconsoutlined/24px.svg`；墨迹占 19×12，18dp 显示约 14.3×9dp，高度贴近改前手绘 9.9dp
+  - 36dp 按钮 / 12dp 圆角 / 背景与 tint / 启用禁用分支 / 回调均未变
+- **字号**：`RemoteScreen.kt` 三处 `10.sp → 12.sp`（`ActionPill` 文案 ~1412、`ToolKey` 标签 ~1794、截屏键文案 ~1901），全项目 10sp 计数已归零，其余 39 处字号覆盖未动
+- **禁用态**：`RemoteScreen.kt` 5 处 `else 0.4f → else Alpha.Disabled`（0.38）；`TvInputBar.kt` 回车禁用文字 `0.35f → Alpha.Disabled`；两文件各补 `import com.tvinstaller.ui.theme.Alpha`
+- 未动：`Color.White` 31 处、`if (dark) DarkKeyX` 9 处、圆角收口、状态条 `Surface` 化、按钮 shape、弹层体系、按下比例、截屏键 indication、阴影层级
+- 编译通过并装机：`versionName=0.6.15`，启动无 FATAL，顶栏问号与回车矢量真机正常渲染
