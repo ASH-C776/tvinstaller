@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,6 +89,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -1415,26 +1417,15 @@ private fun ActionPill(
     }
 }
 
+/** 主页：Material outlined `action/home`（24dp 栅格），底色固定白，与改前一致 */
 @Composable
 private fun HomeGlyph(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val sw = w * 0.085f
-        val roof = Path().apply {
-            moveTo(w * 0.14f, h * 0.46f)
-            lineTo(w * 0.5f, h * 0.16f)
-            lineTo(w * 0.86f, h * 0.46f)
-        }
-        drawPath(roof, Color.White, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        val body = Path().apply {
-            moveTo(w * 0.24f, h * 0.42f)
-            lineTo(w * 0.24f, h * 0.84f)
-            lineTo(w * 0.76f, h * 0.84f)
-            lineTo(w * 0.76f, h * 0.42f)
-        }
-        drawPath(body, Color.White, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
+    Icon(
+        painter = painterResource(R.drawable.ic_key_home),
+        contentDescription = null,
+        tint = Color.White,
+        modifier = modifier,
+    )
 }
 
 /* ---------------- 音量区：独占一区，左滑减 / 右滑加 / 上滑静音 ---------------- */
@@ -1706,46 +1697,18 @@ private fun VolDirCell(
     }
 }
 
+/** 喇叭：Material outlined `av/volume_up`（24dp 栅格），颜色由调用方传入 */
 @Composable
 private fun SpeakerIcon(
     modifier: Modifier = Modifier,
     color: Color = Color.White,
 ) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val sw = w * 0.09f
-        // 喇叭主体
-        val body = Path().apply {
-            moveTo(w * 0.10f, h * 0.38f)
-            lineTo(w * 0.28f, h * 0.38f)
-            lineTo(w * 0.46f, h * 0.20f)
-            lineTo(w * 0.46f, h * 0.80f)
-            lineTo(w * 0.28f, h * 0.62f)
-            lineTo(w * 0.10f, h * 0.62f)
-            close()
-        }
-        drawPath(body, color)
-        // 两道声波
-        drawArc(
-            color = color,
-            startAngle = -55f,
-            sweepAngle = 110f,
-            useCenter = false,
-            topLeft = Offset(w * 0.40f, h * 0.28f),
-            size = Size(w * 0.30f, h * 0.44f),
-            style = Stroke(width = sw, cap = StrokeCap.Round),
-        )
-        drawArc(
-            color = color,
-            startAngle = -55f,
-            sweepAngle = 110f,
-            useCenter = false,
-            topLeft = Offset(w * 0.38f, h * 0.14f),
-            size = Size(w * 0.52f, h * 0.72f),
-            style = Stroke(width = sw, cap = StrokeCap.Round),
-        )
-    }
+    Icon(
+        painter = painterResource(R.drawable.ic_key_volume),
+        contentDescription = null,
+        tint = color,
+        modifier = modifier,
+    )
 }
 
 /** 单个工具键：68dp 方块、22dp 圆角、1.5dp 白描边，与主页键同规格 */
@@ -1836,32 +1799,18 @@ private fun ToolKey(
     }
 }
 
+/** 电源：Material outlined `action/power_settings_new`（24dp 栅格），颜色由调用方传入 */
 @Composable
 private fun PowerIcon(
     modifier: Modifier = Modifier,
     color: Color = Color.White,
 ) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val sw = w * 0.12f
-        drawArc(
-            color = color,
-            startAngle = -58f,
-            sweepAngle = 296f,
-            useCenter = false,
-            topLeft = Offset(w * 0.14f, h * 0.18f),
-            size = Size(w * 0.72f, h * 0.72f),
-            style = Stroke(width = sw, cap = StrokeCap.Round),
-        )
-        drawLine(
-            color = color,
-            start = Offset(w * 0.5f, h * 0.06f),
-            end = Offset(w * 0.5f, h * 0.46f),
-            strokeWidth = sw,
-            cap = StrokeCap.Round,
-        )
-    }
+    Icon(
+        painter = painterResource(R.drawable.ic_key_power),
+        contentDescription = null,
+        tint = color,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -1956,36 +1905,18 @@ private fun ScreenshotButton(
     }
 }
 
+/** 相机：Material outlined `image/photo_camera`（24dp 栅格），颜色由调用方传入 */
 @Composable
 private fun CameraIcon(
     modifier: Modifier = Modifier,
     color: Color = Color.White,
 ) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val sw = w * 0.075f
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(w * 0.18f, h * 0.3f),
-            size = Size(w * 0.64f, h * 0.48f),
-            cornerRadius = CornerRadius(w * 0.09f, w * 0.09f),
-            style = Stroke(width = sw),
-        )
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(w * 0.38f, h * 0.2f),
-            size = Size(w * 0.24f, h * 0.14f),
-            cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
-            style = Stroke(width = sw),
-        )
-        drawCircle(
-            color = color,
-            radius = w * 0.10f,
-            center = Offset(w * 0.5f, h * 0.55f),
-            style = Stroke(width = sw),
-        )
-    }
+    Icon(
+        painter = painterResource(R.drawable.ic_key_camera),
+        contentDescription = null,
+        tint = color,
+        modifier = modifier,
+    )
 }
 
 /* ---------------- 使用说明：右上角叹号 + 弹层 ---------------- */

@@ -157,3 +157,18 @@
 - 观感变化（预期）：安装图标由「U 形托盘 + 箭头」变官方下载符号；设置图标由「圆环 + 8 齿」变官方轮廓齿轮
 - 未动：其他任何图标（OK 键、方向环、电源、相机、喇叭、主页、回车、感叹号）、布局、逻辑、波纹/clip、`AppShapes`
 - 下一步 S4：处理 `NavIcons` 之外剩下的自绘图标（电源/相机/喇叭/主页），仍按 outlined 与 24dp 栅格对齐——是否包含 OK 键与方向环待确认
+
+### S4（0.6.12，2026-12-24）已完成 · 遥控页四图标 outlined 化 + 底栏「安装」返工
+- **返工**（用户验收 S3 时指出语义不符）：`ic_nav_install.xml` 由 `file/download`（`src/file/download/materialiconsoutlined/24px.svg`）改为 `action/android`（`src/action/android/materialiconsoutlined/24px.svg`），文件名不变故调用点零改动
+  - 素材核实：`action/android` 五变体齐全；outlined 与 filled 的 MD5 不同（701 vs 681 字节）但**均为实心剪影**，素材库无 android 线稿版
+- 新增 `ic_key_power.xml`（`action/power_settings_new`）、`ic_key_camera.xml`（`image/photo_camera`）、`ic_key_volume.xml`（`av/volume_up`）、`ic_key_home.xml`（`action/home`）
+  - 全部取自 `materialiconsoutlined`，24dp 栅格，`pathData` 直接取 SVG 原 `d`（不再手工改写，避免转写错误）
+  - 另记：`hardware/power_settings_new`、`home/home` 目录不存在，实际路径是 `action/power_settings_new`、`action/home`
+- `RemoteScreen.kt`：`PowerIcon` / `CameraIcon` / `SpeakerIcon` / `HomeGlyph` 四个函数体改为 `Icon(painterResource(...), tint = …)`，签名 `(modifier, color)` 与 `HomeGlyph(modifier)` 均不变
+  - 新增 import：`androidx.compose.material3.Icon`、`androidx.compose.ui.res.painterResource`（`com.tvinstaller.R` 原有）
+  - 旧绘图 API 仍被 `DirectionTrack`（`Path`/`drawRoundRect`/`CornerRadius`）、`ScreenshotButton` 旋转环（`drawArc`/`Stroke`）使用，未删任何 import
+- 保持：调用点（`ToolKey.icon` 传 `Modifier.size(24.dp)`、`HomeGlyph` 30dp、`SpeakerIcon` 24dp）、tint 来源、按压缩放、长按进度、键位布局
+- 编译通过；0.6.12 已装手机 `K7ROP7N7ZDTO7XAU`，`versionName=0.6.12`，启动无 FATAL，截屏自查五图标生效
+- 待确认：底栏安卓机器人为实心剪影，与右侧 outlined 齿轮视觉重量不一致；若要线稿版机器人，素材库无此资产，需另找或自绘
+- 未动：OK 键、方向环、回车、感叹号、底栏设置图标、布局、逻辑、波纹/clip、`AppShapes`
+- 下一步 S5（建议）：处理未 clip 就 `clickable` 的四处点击反馈（`ConnectionStatusBar.kt:133`、`SettingsScreen.kt:394/449`、`TvInputBar.kt:196`），仍按最小改动 + 单次编译

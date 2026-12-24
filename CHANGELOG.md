@@ -1,5 +1,25 @@
 # 更新日志
 
+## [0.6.12] - 2026-12-24
+
+### 样式（S4：遥控页四个自绘图标换 outlined 矢量 + 底栏「安装」图标返工）
+
+只换图标的绘制方式，函数签名、调用点、显示尺寸、颜色来源、点击区域、动画与手势全部不变。
+
+- **返工**：底栏「安装」由 `file/download`（下载箭头，语义不符）改为 `action/android`（安卓机器人），文件名仍是 `ic_nav_install.xml`，所以调用点零改动
+  - 事实：官方 android 图标即便在 `materialiconsoutlined` 变体里也是**实心剪影**（素材库没有线稿版），比右侧 outlined 齿轮视觉重量重
+- 新增四个矢量：`ic_key_power.xml`（`action/power_settings_new`）、`ic_key_camera.xml`（`image/photo_camera`）、`ic_key_volume.xml`（`av/volume_up`）、`ic_key_home.xml`（`action/home`），均为 outlined、24dp 栅格、路径取 SVG 原 `d` 属性未手工改写
+- `ui/remote/RemoteScreen.kt`：
+  - `PowerIcon`（原 1839-1865 手绘圆弧 + 竖线）→ `Icon(painterResource(ic_key_power), tint = color)`
+  - `CameraIcon`（原 1959-1989 三个 drawRoundRect/圆）→ `Icon(ic_key_camera, tint = color)`
+  - `SpeakerIcon`（原 1709-1749 实心喇叭 + 两道 drawArc）→ `Icon(ic_key_volume, tint = color)`
+  - `HomeGlyph`（原 1418-1438 屋顶 + 房体两笔）→ `Icon(ic_key_home, tint = Color.White)`（该函数原本就把白色写死，这里保持）
+  - 新增 import `material3.Icon`、`ui.res.painterResource`；`Path / Stroke / drawRoundRect / CornerRadius` 等旧 API 仍被 `DirectionTrack`、`ScreenshotButton` 旋转环使用，**没有删任何 import**
+
+观感变化（预期内）：电源由「粗圆弧 + 圆头竖线」变官方 outline（描边更细）；相机由「自绘圆角矩形」变官方轮廓；喇叭由「实心喇叭 + 两弧」变官方 outline；主页由「屋顶 + 房体两笔」变官方带门的轮廓。四个图标现在与 `Icons.*` 同族，24dp 显示尺寸与原来一致。
+
+编译通过（两次：替换后一次、升版 0.6.12 后一次），0.6.12 已装手机（USB 序列号 `K7ROP7N7ZDTO7XAU`），启动无 FATAL，截屏自查五个图标均已生效。
+
 ## [0.6.11] - 2026-12-24
 
 ### 样式（S3：底栏两枚图标换 Material outlined 矢量）
