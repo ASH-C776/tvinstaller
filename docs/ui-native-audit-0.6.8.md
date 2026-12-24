@@ -139,3 +139,11 @@
 - **零调用点改动**：`AppShapes` 未接进 `MaterialTheme`，`keyPalette()` 未接入任何键，`panelSurface()` 未接入输入条
 - 编译通过；0.6.9 debug 已出，手机无线 ADB 离线未装机
 - 下一步 S2：输入条 + 状态条同屏收口（底色走 `panelSurface()`、圆角 8→12、遮罩统一 `scrimColor()`）
+
+### S2（0.6.10，2026-12-24）已完成 · 同屏收口
+- `TvInputBar.kt:111-112`：`RoundedCornerShape(Corner.Md)` + `panelSurface()`；顺带删除失效的 `dark` 局部量与 import（深色值不变；浅色 #FFFFFF → #FDFCFA，差 2 色阶）
+- `ConnectionStatusBar.kt:133`：`RoundedCornerShape(8.dp)` → `Corner.Md`（12dp）
+- 遮罩三处 → `scrimColor()`：`AppSheet.kt:93`（0.32→0.30）、`DevicePickerLayer.kt:47`（0.30 不变）、`SettingsScreen.kt:290`（0.28→0.30）
+- 编译通过；0.6.10 已装手机（USB `K7ROP7N7ZDTO7XAU`），启动无 FATAL
+- 未动：状态条内「重试」小胶囊仍是 8dp（不在本轮范围）、波纹/clip（S5）、图标（S3/S4）
+- 下一步 S3：底栏两枚图标换 outlined 矢量（`file/download`、`action/settings`），24dp，一次编译 + 目视

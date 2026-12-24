@@ -61,6 +61,7 @@ import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.remote.Haptics
 import com.tvinstaller.ui.theme.ThemeMode
 import com.tvinstaller.ui.theme.statusPalette
+import com.tvinstaller.ui.theme.scrimColor
 import com.tvinstaller.update.ManualCheck
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -287,7 +288,7 @@ fun SettingsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.28f))
+                        .background(scrimColor())
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,

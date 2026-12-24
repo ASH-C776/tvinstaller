@@ -43,7 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tvinstaller.ime.ImeBarState
 import com.tvinstaller.ime.ImeStage
-import com.tvinstaller.ui.theme.LocalIsDarkTheme
+import com.tvinstaller.ui.theme.Corner
+import com.tvinstaller.ui.theme.panelSurface
 import com.tvinstaller.ui.theme.statusPalette
 
 /** 输入条高度：贴着状态条下面的一条，不抢遥控按键的位置 */
@@ -66,7 +67,6 @@ fun TvInputBar(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dark = LocalIsDarkTheme.current
     val palette = statusPalette()
 
     val dotColor: Color = when (state.stage) {
@@ -108,8 +108,9 @@ fun TvInputBar(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = TvInputBarHeight),
-        shape = RoundedCornerShape(12.dp),
-        color = if (dark) Color(0xFF2E333C) else Color(0xFFFFFFFF),
+        shape = RoundedCornerShape(Corner.Md),
+        // 与连接状态条同一档圆角；底色走面板令牌，不再就地写 0xFF2E333C/0xFFFFFFFF
+        color = panelSurface(),
         tonalElevation = 0.dp,
     ) {
         Row(

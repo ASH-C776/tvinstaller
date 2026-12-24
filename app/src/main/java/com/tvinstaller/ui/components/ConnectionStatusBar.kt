@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tvinstaller.adb.AdbState
+import com.tvinstaller.ui.theme.Corner
 import com.tvinstaller.ui.theme.statusPalette
 
 /**
@@ -130,7 +131,7 @@ fun ConnectionStatusBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(color = bg, shape = RoundedCornerShape(8.dp))
+            .background(color = bg, shape = RoundedCornerShape(Corner.Md))
             .then(if (rowClick != null) Modifier.clickable { rowClick.invoke() } else Modifier)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

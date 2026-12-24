@@ -34,12 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.tvinstaller.ui.theme.scrimColor
 import kotlinx.coroutines.launch
 
 /**
@@ -90,7 +90,7 @@ fun AppSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = 1f - progress.value }
-                .background(Color.Black.copy(alpha = 0.32f))
+                .background(scrimColor())
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

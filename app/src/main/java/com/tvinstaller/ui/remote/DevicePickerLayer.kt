@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tvinstaller.data.IpEntry
+import com.tvinstaller.ui.theme.scrimColor
 
 /**
  * 顶部「选择电视」浮层：点条目就切过去并记为默认。
@@ -44,7 +45,7 @@ internal fun DevicePickerLayer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.30f))
+                .background(scrimColor())
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

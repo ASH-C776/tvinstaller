@@ -1,5 +1,21 @@
 # 更新日志
 
+## [0.6.10] - 2026-12-24
+
+### 样式（S2：输入条与连接状态条同屏收口）
+
+只动 5 个文件的 5 处样式值，没有碰任何逻辑、布局、手势。
+
+- `ui/remote/TvInputBar.kt:111-112`：圆角 `12.dp` → `RoundedCornerShape(Corner.Md)`；底色 `if (dark) Color(0xFF2E333C) else Color(0xFFFFFFFF)` → `panelSurface()`
+  - **深色**：`DarkSurfacePanel = 0xFF2E333C`，与改前完全一致
+  - **浅色**：`LightSurfacePanel = 0xFFFDFCFA`，改前是纯白 `0xFFFFFF`，差 2 个色阶（肉眼极难分辨，属于向面板令牌对齐）
+  - 同时删掉因此不再使用的 `val dark = LocalIsDarkTheme.current` 与对应 import
+- `ui/components/ConnectionStatusBar.kt:133`：圆角 `8.dp` → `Corner.Md`（12dp），与输入条同档；圆角变大会让状态条四角更柔，文案与点击区域不变
+- `ui/components/AppSheet.kt:93`、`ui/remote/DevicePickerLayer.kt:47`、`ui/settings/SettingsScreen.kt:290`：三处遮罩 `0.32 / 0.30 / 0.28` → `scrimColor()`（统一 0.30）
+  - AppSheet 遮罩略微变浅（0.32→0.30），设置页长按菜单遮罩略微变深（0.28→0.30）
+
+编译通过（`BUILD SUCCESSFUL`），0.6.10 已装手机（USB 序列号 `K7ROP7N7ZDTO7XAU`），启动无 FATAL。
+
 ## [0.6.9] - 2026-12-24
 
 ### 重构（S1：建立令牌层，零调用点改动）
