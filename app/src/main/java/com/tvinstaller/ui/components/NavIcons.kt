@@ -1,11 +1,22 @@
 package com.tvinstaller.ui.components
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import com.tvinstaller.R
+
+/**
+ * 底栏「安装」图标的视觉内缩：官方 `action/android` 的路径纵向占 24 栅格里的约 22.4
+ * （触角顶 ~0.15 到腿部底 ~22.5），而 `action/settings` 齿轮纵向只占约 20（2~22）。
+ * 同样塞进 28dp 容器，机器人画出来比齿轮高约 12%，同排看就是「一个大一个小」。
+ * 这里只把机器人内缩 1.5dp（内容 25dp），显示高度从 ~26.1dp 收到 ~23.3dp，
+ * 与齿轮的 ~23.3dp 对齐；容器仍是调用点传的 28dp，布局、点击区、两图标中心位置都不变。
+ */
+private val InstallIconVisualInset = 1.5.dp
 
 /**
  * 底部悬浮导航两枚图标：改用 Material icons **outlined** 的矢量（24dp 栅格、2dp 描边基准）。
@@ -25,7 +36,7 @@ fun InstallNavIcon(tint: Color, modifier: Modifier = Modifier) {
         painter = painterResource(R.drawable.ic_nav_install),
         contentDescription = null,
         tint = tint,
-        modifier = modifier,
+        modifier = modifier.padding(InstallIconVisualInset),
     )
 }
 

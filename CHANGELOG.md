@@ -1,5 +1,22 @@
 # 更新日志
 
+## [0.6.13] - 2026-12-24
+
+### 样式（S5 前半：底栏图标高度统一 + 四处点击反馈裁形）
+
+- `ui/components/NavIcons.kt`：新增 `InstallIconVisualInset = 1.5.dp`，只作用于底栏「安装」图标（`modifier.padding(...)`）
+  - 依据：`action/android` 的路径纵向占 24 栅格中约 22.4（触角顶 ~0.15 → 腿底 ~22.5），`action/settings` 齿轮纵向只占约 20（2 → 22）。两者同样塞进 28dp 容器，机器人比齿轮高约 12%
+  - 效果：机器人显示高度 ~26.1dp → ~23.3dp，与齿轮 ~23.3dp 对齐；容器仍是 28dp，两图标中心、占位、点击区、`NavIconSize` 语义均未变
+- 四处「先背景后 clickable」补 `.clip(shape)`，让波纹被圆角裁掉（此前波纹会露出直角边）：
+  - `ui/components/ConnectionStatusBar.kt:134-136`（连接状态条，`Corner.Md`）
+  - `ui/settings/SettingsScreen.kt:397-408`（三档分段选择，`RoundedCornerShape(10.dp)`，用局部 `shape` 变量）
+  - `ui/settings/SettingsScreen.kt:448-456`（设备行，`RoundedCornerShape(14.dp)`，抽成 `rowShape` 复用）
+  - `ui/remote/TvInputBar.kt:197-201`（回车键，`RoundedCornerShape(12.dp)`，抽成 `enterShape` 复用）
+  - 三个文件各补一个 `import androidx.compose.ui.draw.clip`
+- 未执行：底栏「安装」弹层入场动画的「不连贯」问题——读码未找到可证实的缺陷（`AppSheet.kt:71-73` 只有一条 260ms 位移+遮罩渐变，`InstallSheet` 内部无第二套动画），需要用户描述具体表现后才能定位，不猜测修
+
+编译通过；0.6.13 已出 APK，**未装机**（手机 USB 已断开、无线调试 10061 拒绝连接，`adb mdns` 只剩 .173 与电视；按既有约定不装 .173）。
+
 ## [0.6.12] - 2026-12-24
 
 ### 样式（S4：遥控页四个自绘图标换 outlined 矢量 + 底栏「安装」图标返工）

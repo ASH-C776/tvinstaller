@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,6 +132,7 @@ fun ConnectionStatusBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(Corner.Md))
             .background(color = bg, shape = RoundedCornerShape(Corner.Md))
             .then(if (rowClick != null) Modifier.clickable { rowClick.invoke() } else Modifier)
             .padding(horizontal = 14.dp, vertical = 10.dp),

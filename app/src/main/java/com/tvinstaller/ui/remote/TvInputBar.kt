@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -194,10 +195,12 @@ private fun EnterButton(enabled: Boolean, onClick: () -> Unit) {
     } else {
         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
     }
+    val enterShape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
             .size(36.dp)
-            .background(bg, RoundedCornerShape(12.dp))
+            .clip(enterShape)
+            .background(bg, enterShape)
             .then(if (enabled) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center,
     ) {

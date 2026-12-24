@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -397,6 +398,7 @@ private fun <T> SegmentedRow(
                 modifier = Modifier
                     .weight(1f)
                     .height(44.dp)
+                    .clip(shape)
                     .background(
                         color = if (isSelected) {
                             MaterialTheme.colorScheme.primary
@@ -444,12 +446,14 @@ private fun DeviceRow(
     onLongPress: (topPx: Float) -> Unit,
 ) {
     var rowTopWin by remember { mutableFloatStateOf(0f) }
+    val rowShape = RoundedCornerShape(14.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(rowShape)
             .background(
                 color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(14.dp),
+                shape = rowShape,
             )
             .onGloballyPositioned { c ->
                 // 记下这一行的顶边（窗口坐标），长按菜单就落在这一行的高度上

@@ -172,3 +172,18 @@
 - 待确认：底栏安卓机器人为实心剪影，与右侧 outlined 齿轮视觉重量不一致；若要线稿版机器人，素材库无此资产，需另找或自绘
 - 未动：OK 键、方向环、回车、感叹号、底栏设置图标、布局、逻辑、波纹/clip、`AppShapes`
 - 下一步 S5（建议）：处理未 clip 就 `clickable` 的四处点击反馈（`ConnectionStatusBar.kt:133`、`SettingsScreen.kt:394/449`、`TvInputBar.kt:196`），仍按最小改动 + 单次编译
+
+### S5（0.6.13，2026-12-24）部分完成 · 底栏图标高度统一 + 四处裁形；弹层动画根因未定位
+- **底栏图标高度统一（已执行）**：`NavIcons.kt` 加 `InstallIconVisualInset = 1.5.dp`，只对 `InstallNavIcon` 用 `modifier.padding(...)`
+  - 证据（路径几何，非目测）：`ic_nav_install.xml` 的 `action/android` 纵向 ~0.15→22.5（约 22.4/24）；`ic_nav_settings.xml` 的 `action/settings` 纵向 2→22（20/24）
+  - 28dp 容器下二者显示高度 ~26.1dp vs ~23.3dp；内缩 1.5dp 后机器人 ~23.3dp，与齿轮齐平
+  - 未改：`NavIconSize=28dp`、容器高度、点击区、选中态、居中方式
+  - 尝试过像素实测（`screencap` + 逐像素包围盒），但前台被其他 App 占用抓到的不是本应用，测量作废，未据此下结论
+- **四处点击反馈裁形（已执行）**：`ConnectionStatusBar.kt:134-136`、`SettingsScreen.kt:397-408`（`SegmentedRow`，10dp）、`SettingsScreen.kt:448-456`（`DeviceRow`，14dp→`rowShape`）、`TvInputBar.kt:197-201`（回车键，12dp→`enterShape`），均在 `background`/`clickable` 之前补 `.clip(shape)`
+- **弹层入场动画不连贯（未执行，停止待确认）**：读码未找到可证实缺陷
+  - `AppSheet.kt:71-73` 入场只有一条 `progress.animateTo(0f, tween(260))`，位移 `translationY = progress * sheetHeightPx`（`:107`），遮罩 `alpha = 1 - progress`（`:92`）
+  - `InstallSheet.kt` 内部无第二套动画（grep `animate|Animated|tween|spring` 只命中 import 与一个 `LaunchedEffect`）；`:294-301` 只有文案随探测结果变化
+  - 候选根因（均未证实）：① 首帧 `sheetHeightPx` 初值 1f 与测量时序；② 探测完成后文案长短变化引起的视觉跳动；③ 260ms tween 与遮罩同起同止的手感问题
+  - 需要用户一句话描述具体表现（先闪全屏再滑入 / 滑一半卡一下 / 到位后抖一下 / 点了没反应）后才能做最小修复
+- 编译通过；0.6.13 未装机（手机离线）
+- 下一步 S6：按用户确认后的动画根因修入场动画，或继续 P1 剩余项（29 处 `Color.White`、9 档圆角、Button shape 覆盖）
