@@ -187,3 +187,16 @@
   - 需要用户一句话描述具体表现（先闪全屏再滑入 / 滑一半卡一下 / 到位后抖一下 / 点了没反应）后才能做最小修复
 - 编译通过；0.6.13 未装机（手机离线）
 - 下一步 S6：按用户确认后的动画根因修入场动画，或继续 P1 剩余项（29 处 `Color.White`、9 档圆角、Button shape 覆盖）
+
+### S6（0.6.14，2026-12-24）已完成 · 安装弹层入场跳动根因确认与最小修复
+- **根因链路（已证实）**：
+  1. `InstallSheet.kt:107-108`：`imePresence = null`、`imeProbing = false` 是初始值
+  2. `:114-122` `LaunchedEffect(adbState)`：先 `imeProbing = true`（`:119`），再挂起等待 `ImePack.probe`（`:120`），回来后写 `imePresence` 并 `imeProbing = false`（`:120-121`）
+  3. `:295-303` `imeTone` 随状态三跳：`else → "未连接电视"`（1 行）→ `"正在检查电视…"`（1 行）→ `"已装好，还不是默认输入法 · 点一下切换"`（**2 行**，用户截图里「换」字单独掉到第二行）
+  4. 该文案渲染在 `:340-344` 的 Text，位于输入法 `Card`（`:304-347`）里 → 文字多一行，卡片和整层高度各多一行
+  5. `AppSheet.kt:106` `onSizeChanged { sheetHeightPx = it.height }` + `:107` `translationY = progress * sheetHeightPx`：入场 260ms 期间高度变大，位移同步变大；入场结束后弹层是贴底 `BottomCenter`，高度变大则顶端瞬间上移
+- **修复**：`InstallSheet.kt:340-347` 该 Text 加 `minLines = 2`（并把原因写进注释）
+  - 只占位，不改文案、不改探测逻辑、不改按钮可用状态、不改安装流程
+  - 已装/未装两种状态本来就是 2 行，所以最终高度不变，只有首帧从 1 行变 2 行
+- 未动：`AppSheet` 结构、`tween(260)`、遮罩 `alpha`、拖拽关闭、`imeBarState` 文案表
+- 编译通过；0.6.14 未装机（手机 `.145:5555` 连接被拒，`adb mdns` 只剩 `.173` 与电视）

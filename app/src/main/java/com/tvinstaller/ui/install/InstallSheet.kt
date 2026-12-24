@@ -337,10 +337,14 @@ fun InstallSheet(onDismiss: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(2.dp))
+                        // 这一行会随探测结果变化（"正在检查电视…" 只有一行，"已装好，还不是默认输入法 ·
+                        // 点一下切换" 会折成两行）。留 2 行最小高度，进场时卡片高度就固定，
+                        // 探测结果回来只换字，不再把弹层撑高、也不会让 AppSheet 的位移动画中途跳一下。
                         Text(
                             text = imeStage.ifBlank { imeTone },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                            minLines = 2,
                         )
                     }
                 }
