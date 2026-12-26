@@ -58,6 +58,8 @@ import com.tvinstaller.R
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.RunningApp
 import com.tvinstaller.adb.RunningApps
+import com.tvinstaller.adb.TvStats
+import com.tvinstaller.adb.TvStatsReader
 import com.tvinstaller.data.TvAppNames
 import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.theme.Radius
@@ -116,11 +118,30 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
     var managingIgnored by remember { mutableStateOf(false) }
     // 一键清除进行中：按钮置灰 + 轻量 loading，防连点
     var clearing by remember { mutableStateOf(false) }
+    // 电视资源占用（内存/CPU/GPU）：只读展示，拿不到的项隐藏
+    var stats by remember { mutableStateOf<TvStats?>(null) }
+    var statsFetching by remember { mutableStateOf(false) }
     // 运行中列表的滚动位置：每次刷新完成回到顶部
     val runningListState = rememberLazyListState()
 
+    // 读一次资源占用：失败保留上一次的值，不弹错误（纯粹是辅助信息）
+    fun loadStats() {
+        if (statsFetching) return
+        statsFetching = true
+        scope.launch {
+            val fresh = runCatching { AppGraph.adb.withConnection { TvStatsReader.read(it) } }
+                .onFailure { /* 读不到就当没有，不动界面 */ }
+                .getOrNull()
+            statsFetching = false
+            if (fresh != null && !fresh.isEmpty) stats = fresh
+        }
+    }
+
     // 缓存已在手，这里只是补一次最新；撞上正在跑的那一路会被单飞闸门挡掉
     LaunchedEffect(Unit) { AppGraph.running.refresh() }
+
+    // 每次打开弹窗查一次资源占用（就这一次，不轮询；异步，不挡列表）
+    LaunchedEffect(Unit) { loadStats() }
 
     // 刷新完成（快照换了新的抓取时间）就滚回列表最顶部：前台应用本来就置顶，回顶即可见
     LaunchedEffect(snapshot?.fetchedAt) {
@@ -220,6 +241,8 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                     onClick = {
                         tip = null
                         AppGraph.running.refresh()
+                        // 手动刷新时把资源条也顺带更新一次（仍然是按需，不是轮询）
+                        loadStats()
                     },
                     enabled = adbState == AdbState.Connected && !refreshing && !clearing,
                 ) {
@@ -256,8 +279,20 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                 onSelect = { tab = it },
             )
 
-            Spacer(Modifier.height(Spacing.Sm))
+            // 电视资源占用：一行只读小字，拿不到的指标直接不出现（整条没数据就整行不占位）
+            val res = stats
+            if (adbState == AdbState.Connected && res != null && !res.isEmpty) {
+                Spacer(Modifier.height(Spacing.Xs))
+                Text(
+                    text = res.summary(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
+            Spacer(Modifier.height(Spacing.Sm))
             // 有忽略过才出现这一行入口，平时不占地方
             if (ignored.isNotEmpty()) {
                 TextButton(

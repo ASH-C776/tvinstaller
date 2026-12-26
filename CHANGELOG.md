@@ -1,5 +1,21 @@
 # 更新日志
 
+## [0.6.28] - 2026-12-27
+
+### 运行中弹窗顶部加一行电视资源占用
+
+- 位置：Tab 下方、列表上方，一行 `bodySmall` + `onSurfaceVariant`（次要文字色）的只读小字，不可点击
+- 指标：`内存 77% · CPU 26% · GPU 27%`，**哪项拿不到就不出现**；一项都拿不到（或未连接）整行不占位
+- 取数（新增 `adb/TvStats.kt`，一次 shell 往返，IO 线程）：
+  - 内存 `/proc/meminfo` 的 MemTotal / MemAvailable（老内核退到 MemFree+Buffers+Cached）
+  - CPU `dumpsys cpuinfo` 的 `26% TOTAL:` 行；没有这行退到 `User x%, System y%`
+  - GPU 先读 `/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage`，再试 `/sys/class/drm/card0/device/gpu_busy_percent`，
+    最后翻 `dumpsys gpu` 带 % 的 gpu/busy 行；都没有就隐藏该项
+- 刷新策略：打开弹窗查一次；点标题旁的刷新键时顺带再查一次；无定时轮询、失败不动界面
+- 实测（手机 192.168.31.145）：meminfo 5 行、cpuinfo 回 `26% TOTAL`、两个 GPU 节点为空 + `dumpsys gpu` 无百分比 → GPU 自动隐藏
+- 列表排序、关闭、收藏、备注、忽略、一键清除逻辑均未改
+
+编译通过（`BUILD SUCCESSFUL`），已装机到手机 192.168.31.145:5555（电视 192.168.31.84 当前离线，未装）。
 ## [0.6.27] - 2026-12-27
 
 ### 去掉 Tab 下的说明文案
