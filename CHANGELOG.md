@@ -1,5 +1,19 @@
 # 更新日志
 
+## [0.6.18] - 2026-12-26
+
+### 底栏居中入口改回与左右一致的线性图标（取消蓝色 FAB）
+
+- `ui/components/BottomNavBar.kt` 重做结构：去掉外层 `Box` + 主色实心圆钮 + 8dp 上移 + 投影那一套，胶囊里就是三个等分项
+  - 三项走**同一个热区壳** `NavItemBox`（整块区域内 `fillMaxHeight` + 胶囊形 `clip` + `clickable`），中间项只是换了矢量
+  - 图标统一 `NavIconSize`（28dp）、统一 tint `onSurfaceVariant`、无实心底、无描边、无阴影、不上凸
+  - 入口图标沿用 `ic_nav_running`（`image/filter_none` outlined，层叠矩形＝安卓原生多任务隐喻）
+  - 删掉 `RunningFabSize / RunningFabLift / RunningFabIconSize` 三个常量
+  - `NavItem` 枚举保持 `INSTALL / SETTINGS` 两项不变，中间入口不新增枚举分支（不改 `MainActivity` 的路由）
+- 三个图标水平等距、等高、同色，视觉权重一致
+
+编译通过、已装机 `192.168.31.145:5555`（`versionName=0.6.18`），启动无 FATAL，截屏确认底栏为「机器人 / 层叠矩形 / 齿轮」三个同色线性图标。
+
 ## [0.6.17] - 2026-12-26
 
 ### 运行中应用：长按备注 + 列表改纯文字 + 入口图标尺寸对齐

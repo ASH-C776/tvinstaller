@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,19 +33,12 @@ val BottomNavBarHeight = 64.dp
 /** 底栏图标尺寸：无文字标签，图标是该栏唯一的视觉载体，故放大到 28dp */
 private val NavIconSize = 28.dp
 
-/** 居中功能按钮：52dp 圆钮，上移 8dp 让顶边略微凸出胶囊 —— 不新增第三个 Tab */
-private val RunningFabSize = 52.dp
-private val RunningFabLift = 8.dp
-
-/** 圆钮里的图标：与左右两枚图标同尺寸（[NavIconSize]），保证整条底栏图标视觉一致 */
-private val RunningFabIconSize = NavIconSize
-
 /**
- * 底部悬浮导航条：白色胶囊 + 投影，两枚图标等分整条、各自横纵居中，
- * 正中间再叠一枚略微凸起的圆形功能钮（运行中的应用）。
- * 只出现在遥控主页上；设置全屏页会盖住它。
+ * 底部悬浮导航条：白色胶囊 + 投影，三个图标等分整条、各自横纵居中。
  *
- * 圆钮放在胶囊之外单独一层：胶囊 Surface 会裁剪子元素，放里面凸不出去。
+ * 三枚图标同一套规格：同样的 [NavIconSize]、同样的 [MaterialTheme.colorScheme.onSurfaceVariant]、
+ * 同样形状的热区。中间的「运行中的应用」只是第三个功能项 —— 不凸出胶囊、不带主色实心底、
+ * 不加阴影，视觉权重与左右两项完全一致。
  */
 @Composable
 fun BottomNavBar(
@@ -55,52 +46,39 @@ fun BottomNavBar(
     onOpenRunningApps: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
             .height(BottomNavBarHeight),
+        shape = RoundedCornerShape(BottomNavBarHeight / 2),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 10.dp,
     ) {
-        Surface(
+        Row(
             modifier = Modifier
-                .fillMaxSize(),
-            shape = RoundedCornerShape(BottomNavBarHeight / 2),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 10.dp,
+                .fillMaxSize()
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NavItem.entries.forEach { item ->
-                    NavBarItem(
-                        item = item,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onSelect(item) },
-                    )
-                }
-            }
-        }
-        // 居中功能钮：主色圆钮 + 投影，波纹由圆角裁形（Surface 自带）
-        Surface(
-            onClick = onOpenRunningApps,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = -RunningFabLift)
-                .size(RunningFabSize),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shadowElevation = 8.dp,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
+            NavBarItem(
+                item = NavItem.INSTALL,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelect(NavItem.INSTALL) },
+            )
+            // 中间的运行中应用：与左右同一个容器、同一套 tint / 尺寸，只是换个矢量
+            NavItemBox(modifier = Modifier.weight(1f), onClick = onOpenRunningApps) {
                 Icon(
                     painter = painterResource(R.drawable.ic_nav_running),
                     contentDescription = "运行中的应用",
-                    modifier = Modifier.size(RunningFabIconSize),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(NavIconSize),
                 )
             }
+            NavBarItem(
+                item = NavItem.SETTINGS,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelect(NavItem.SETTINGS) },
+            )
         }
     }
 }
@@ -111,8 +89,22 @@ private fun NavBarItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
-    // 无文字：图标在整块可点区域内横纵双向居中
+    NavItemBox(modifier = modifier, onClick = onClick) {
+        val tint = MaterialTheme.colorScheme.onSurfaceVariant
+        when (item) {
+            NavItem.INSTALL -> InstallNavIcon(tint = tint, modifier = Modifier.size(NavIconSize))
+            NavItem.SETTINGS -> SettingsNavIcon(tint = tint, modifier = Modifier.size(NavIconSize))
+        }
+    }
+}
+
+/** 底栏每一项共用的热区：整块等分区域可点、圆角裁形，图标横纵居中 —— 三项必须走同一个壳 */
+@Composable
+private fun NavItemBox(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     Box(
         modifier = modifier
             .fillMaxHeight()
@@ -120,9 +112,6 @@ private fun NavBarItem(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        when (item) {
-            NavItem.INSTALL -> InstallNavIcon(tint = tint, modifier = Modifier.size(NavIconSize))
-            NavItem.SETTINGS -> SettingsNavIcon(tint = tint, modifier = Modifier.size(NavIconSize))
-        }
+        content()
     }
 }
