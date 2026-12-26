@@ -129,6 +129,9 @@ object TvAppNames {
         "MT Photos" to listOf("com.mtmttech.tv"),
         "Aerial" to listOf("app.orchard.tv"),
         "BT" to listOf("com.chinasoul.bt"),
+        // 2026-12-26 从电视拉下 base.apk（v1.9.3, versionCode 1935）用 aapt2 读 application-label 核对，
+        // APK 内自带 label 就是「应用管家」，与反编译工程标注一致。
+        "应用管家" to listOf("com.yunpan.appmanage"),
 
         // ---------- 创维 / 酷开系统自带（2026-12-26 电视应用管理面板截图逐条核对） ----------
         // 多为 uid=1000 的系统应用，不会进「运行中」第三方列表；
