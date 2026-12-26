@@ -264,13 +264,11 @@ fun RemoteScreen(
     }
     LaunchedEffect(showHelp, showPair) { onOverlayChange(showHelp || showPair) }
 
-    // 输入法链路状态变化：需要配对就弹层，连上就收起，失败落到弹层里的错误行
+    // 输入法链路状态变化：连上就把配对层收掉；失败只在「用户已经打开配对层」时写进错误行。
+    // **需要配对时不自动弹层** —— 配对框只由用户主动入口（点输入条 / 点一键安装）打开，
+    // 状态交给输入条自己说（「要配对 · 看电视上的 6 位码」），点一下才弹。
     LaunchedEffect(imeLink) {
         when (val s = imeLink) {
-            is ImeLinkState.NeedPair -> {
-                pairError = null
-                showPair = true
-            }
             is ImeLinkState.Connected -> {
                 showPair = false
                 pairError = null
@@ -367,6 +365,13 @@ fun RemoteScreen(
                     toast("电视上点一下输入框，再点这里", isError = true)
                     return@launch
                 }
+                // 走到这一步一定是用户点了输入条：需要配对就直接把配对层亮出来，
+                // 不让链路自己弹（那样会变成「连上就弹框」）
+                if (link is ImeLinkState.NeedPair) {
+                    pairError = null
+                    showPair = true
+                    return@launch
+                }
                 if (focusAfter) imeFocusTick++
             } finally {
                 imeChecking = false
@@ -432,7 +437,12 @@ fun RemoteScreen(
                     // 装完状态变了：把「已安装且是默认」写进缓存，不然输入条还停在「还没装」
                     imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
                     // 输入法刚起来，端口还没监听：多轮重试去等，比固定等 800ms 更贴近真实情况
-                    AppGraph.ime.ensureConnected(ip, attempts = 8)
+                    val link = AppGraph.ime.ensureConnected(ip, attempts = 8)
+                    // 用户点的就是「一键安装」：装完需要配对，直接把配对层亮出来（不是链路自己弹的）
+                    if (link is ImeLinkState.NeedPair) {
+                        pairError = null
+                        showPair = true
+                    }
                 }
                 // 装上了但电视不让 shell 改默认：留在安装层里给一句手动提示，别把人推去配对（那个码这时候看不到）
                 ImeInstaller.Result.NeedManualSwitch -> {
@@ -479,16 +489,9 @@ fun RemoteScreen(
         }
     }
 
-    // ADB 一连上、且这台电视以前配对过，就静默把输入通道也接上（不弹配对层）
-    LaunchedEffect(adbState, imeIp) {
-        val ip = imeIp ?: return@LaunchedEffect
-        if (adbState == AdbState.Connected &&
-            AppGraph.prefs.getImeToken(ip) != null &&
-            imeLink is ImeLinkState.Idle
-        ) {
-            AppGraph.ime.connect(ip)
-        }
-    }
+    // ADB 连上 / 重连成功后**只建立 ADB 连接**：不再自动去连输入通道。
+    // 以前这里会在有令牌时静默 connect，令牌一旦失效就会让电视自己亮出配对码，
+    // 看着就像「一插上就弹配对」——现在输入通道只由用户点输入条（或点一键安装）才连。
     var isCapturing by remember { mutableStateOf(false) }
     // 截图成功后的缩略图（2 秒自动消失）
     var shotPreview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
