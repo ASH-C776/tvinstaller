@@ -257,14 +257,6 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
             )
 
             Spacer(Modifier.height(Spacing.Sm))
-            Text(
-                text = when (tab) {
-                    AppTab.RUNNING -> "只列第三方应用 · 点右侧关闭 · 长按可备注、忽略或收藏"
-                    AppTab.FAVORITES -> "点一下启动 · 长按可备注、忽略或取消收藏"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-            )
 
             // 有忽略过才出现这一行入口，平时不占地方
             if (ignored.isNotEmpty()) {
