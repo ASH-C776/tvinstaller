@@ -61,6 +61,14 @@ fun ImePairSheet(
     stageText: String = "",
     installError: String? = null,
     onInstallIme: () -> Unit = {},
+    /** 第几次提交码：每提交一次自增，用来把输入格子清空，让用户能重新输 */
+    attempt: Int = 0,
+    /** 上一次输的码被电视拒了 */
+    codeRejected: Boolean = false,
+    /** 让电视把配对码重新亮出来（电视面板上的码 2 分钟就收回去） */
+    onShowCode: () -> Unit = {},
+    /** 丢掉本机配对记录，从头配一次 */
+    onRepair: () -> Unit = {},
 ) {
     AppSheet(onDismiss = { if (!installing) onDismiss() }) {
         Column(
@@ -95,8 +103,16 @@ fun ImePairSheet(
             )
             Spacer(Modifier.height(12.dp))
 
-            CodeBoxes(busy = busy, onComplete = onPair)
+            CodeBoxes(busy = busy, attempt = attempt, onComplete = onPair)
 
+            if (codeRejected) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "配对码不对 · 看电视上最新的 6 位码",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             if (error != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -105,7 +121,31 @@ fun ImePairSheet(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
+            // 电视面板上的码只亮 2 分钟，灭了以后手机这边不会再触发它——
+            // 这两个入口就是给「看不到码」「状态对不上」的那两分钟用的
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+            ) {
+                Text(
+                    text = "让电视再亮一次",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable(enabled = !busy) { onShowCode() }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                )
+                Text(
+                    text = "重新配对",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clickable(enabled = !busy) { onRepair() }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(2.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 Text(
                     text = "取消",
@@ -187,7 +227,7 @@ private fun ImeInstallPrompt(
 }
 
 @Composable
-private fun CodeBoxes(busy: Boolean, onComplete: (String) -> Unit) {
+private fun CodeBoxes(busy: Boolean, attempt: Int = 0, onComplete: (String) -> Unit) {
     var code by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -195,6 +235,14 @@ private fun CodeBoxes(busy: Boolean, onComplete: (String) -> Unit) {
     LaunchedEffect(Unit) {
         focus.requestFocus()
         keyboard?.show()
+    }
+    // 提交过一次就把格子清空：原来格子一直停在 6 位，之后每按一个数字又拿同一串码去提交，
+    // 一分钟里撞满电视的 8 次限流，就变成「怎么输都配不上」
+    LaunchedEffect(attempt) {
+        if (attempt > 0) {
+            code = ""
+            focus.requestFocus()
+        }
     }
 
     Box {

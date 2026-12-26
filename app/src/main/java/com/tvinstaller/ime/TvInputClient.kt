@@ -37,7 +37,11 @@ sealed class ImeLinkState {
      *   这两种情况对用户是两件事：前者就是第一次配，后者是「令牌丢了/被别的手机顶了」，
      *   电视面板会把配对码**临时亮出来**，让这台手机重新认一次。
      */
-    data class NeedPair(val boundElsewhere: Boolean = false) : ImeLinkState()
+    data class NeedPair(
+        val boundElsewhere: Boolean = false,
+        /** 这一次是「刚提交的码不对」被拒，不是一开始就没配对 —— 提示语要说得不一样 */
+        val codeRejected: Boolean = false,
+    ) : ImeLinkState()
 
     /** 已连上，可以打字 */
     data class Connected(val ip: String) : ImeLinkState()
@@ -208,6 +212,42 @@ class TvInputClient(private val prefs: Prefs) {
     }
 
     /**
+     * 让电视把配对码重新亮出来。
+     *
+     * 电视端只在「这次 hello 被拒」之后 2 分钟把码画在输入法面板上。手机一旦停在 NeedPair，
+     * 就不会再发 hello（ensureConnected 见到 NeedPair 直接返回），码一灭就永远不亮——
+     * 于是电视一直「已绑定手机」、手机一直要码，谁也配不上。
+     *
+     * 这里单开一条一次性的连接，发个不带令牌的 hello 让电视重新亮码，然后立刻断开：
+     * 不走会话状态机，所以不会把输入条刷成「正在连」、也不会打断用户正在敲的 6 位码。
+     */
+    fun showPairCodeOnTv(ip: String) {
+        if (_state.value is ImeLinkState.Connected) return
+        scope.launch {
+            runCatching {
+                Socket().use { s ->
+                    s.tcpNoDelay = true
+                    s.connect(InetSocketAddress(ip, PORT), CONNECT_TIMEOUT_MS)
+                    val bw = BufferedWriter(OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8))
+                    bw.write(
+                        JSONObject().apply {
+                            put("t", "hello")
+                            put("code", "")
+                            put("token", "")
+                            put("dev", android.os.Build.MODEL ?: "phone")
+                        }.toString()
+                    )
+                    bw.write("\n")
+                    bw.flush()
+                    s.soTimeout = HELLO_TIMEOUT_MS.toInt()
+                    // 回包内容不用管（必然是 err/bad-code）：电视收到这次尝试就已经把码亮上了
+                    BufferedReader(InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)).readLine()
+                }
+            }
+        }
+    }
+
+    /**
      * 断开并**等旧会话真的收尾**，用于「刚换完输入法，要马上建新会话」的场景。
      * 以前调用方是 disconnect() 后 delay(200)，靠猜时间；这里改成等 job 结束（关 socket 会让阻塞的读立刻抛错退出），
      * 只留一个上限兜底，正常情况不等满。
@@ -283,7 +323,8 @@ class TvInputClient(private val prefs: Prefs) {
                         return
                     }
                     prefs.clearImeToken(ip)
-                    _state.value = ImeLinkState.NeedPair(boundElsewhere)
+                    // 带码来的这次被拒 = 用户刚输了一个错码；只带令牌来的被拒 = 本地令牌已经不作数了
+                    _state.value = ImeLinkState.NeedPair(boundElsewhere, codeRejected = !code.isNullOrEmpty())
                     closeSocket()
                     return
                 }

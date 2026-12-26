@@ -85,12 +85,15 @@ fun imeBarState(
 
     return when (link) {
         is ImeLinkState.NeedPair ->
-            if (link.boundElsewhere) {
-                // 电视已经绑着某台手机：不是"第一次配"，是这台手机的令牌丢了/被顶了。
-                // 电视端在收到这次失败后会临时把配对码亮出来，所以提示要指向"看面板"
-                ImeBarState(ImeStage.Unpaired, "电视不认识这台手机 · 看配对码")
-            } else {
-                ImeBarState(ImeStage.Unpaired, "要配对 · 看电视上的 6 位码")
+            when {
+                // 刚输的码被拒：先别急着让他再输一次，是「看一眼电视上的码」
+                link.codeRejected -> ImeBarState(ImeStage.Unpaired, "配对码不对 · 再看一眼电视")
+                link.boundElsewhere -> {
+                    // 电视已经绑着某台手机：不是"第一次配"，是这台手机的令牌丢了/被顶了。
+                    // 电视端在收到这次失败后会临时把配对码亮出来，所以提示要指向"看面板"
+                    ImeBarState(ImeStage.Unpaired, "电视不认识这台手机 · 看配对码")
+                }
+                else -> ImeBarState(ImeStage.Unpaired, "要配对 · 看电视上的 6 位码")
             }
         ImeLinkState.Connecting -> ImeBarState(ImeStage.Reconnecting, "正在连电视输入…")
         is ImeLinkState.Failed -> ImeBarState(ImeStage.Reconnecting, "输入断了 · 正在重连…")

@@ -234,6 +234,8 @@ fun RemoteScreen(
     var imeText by rememberSaveable { mutableStateOf("") }
     var showPair by rememberSaveable { mutableStateOf(false) }
     var pairError by remember { mutableStateOf<String?>(null) }
+    // 第几次提交配对码：每提交一次自增，用来把弹层里的 6 个格子清空
+    var pairAttempt by remember { mutableStateOf(0) }
     // 电视上没装卡喵输入法时，配对层先变成"安装引导"
     var imeMissing by remember { mutableStateOf(false) }
     var imeInstalling by remember { mutableStateOf(false) }
@@ -445,7 +447,36 @@ fun RemoteScreen(
     fun pairIme(code: String) {
         val ip = imeIp ?: return
         pairError = null
+        pairAttempt++
         AppGraph.ime.connect(ip, code)
+    }
+
+    /** 让电视面板把 6 位码再亮 2 分钟（码收回去以后手机不会再自己触发它） */
+    fun showPairCode() {
+        val ip = imeIp ?: return
+        AppGraph.ime.showPairCodeOnTv(ip)
+    }
+
+    /** 丢掉本机配对记录、从头配一次：清掉旧令牌，再让电视把码亮出来 */
+    fun repairIme() {
+        val ip = imeIp ?: return
+        AppGraph.prefs.clearImeToken(ip)
+        AppGraph.ime.disconnect()
+        pairAttempt++
+        pairError = null
+        toast("已清掉本机配对记录 · 接着输电视上的 6 位码")
+        AppGraph.ime.showPairCodeOnTv(ip)
+    }
+
+    // 配对弹层开着的时候，每 45 秒让电视把码续亮一次：
+    // 电视那边只亮 2 分钟，用户从手机走回电视往往就灭了；电视限流是 1 分钟 8 次，这个节奏远低于它
+    LaunchedEffect(showPair) {
+        if (!showPair) return@LaunchedEffect
+        showPairCode()
+        while (isActive) {
+            delay(45_000)
+            if (AppGraph.ime.state.value is ImeLinkState.NeedPair) showPairCode()
+        }
     }
 
     // ADB 一连上、且这台电视以前配对过，就静默把输入通道也接上（不弹配对层）
@@ -1237,6 +1268,10 @@ fun RemoteScreen(
             stageText = imeStage,
             installError = imeInstallError,
             onInstallIme = { installIme() },
+            attempt = pairAttempt,
+            codeRejected = (imeLink as? ImeLinkState.NeedPair)?.codeRejected == true,
+            onShowCode = { showPairCode() },
+            onRepair = { repairIme() },
             onDismiss = {
                 showPair = false
                 pairError = null
