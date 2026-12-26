@@ -1,5 +1,6 @@
 package com.tvinstaller.ui.remote
 
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,8 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -17,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,14 +34,19 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.tvinstaller.ui.components.AppSheet
+import kotlinx.coroutines.delay
 
 /**
  * 配对弹层：只要 6 位码。
@@ -231,74 +240,138 @@ private fun CodeBoxes(busy: Boolean, attempt: Int = 0, onComplete: (String) -> U
     var code by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+
+    // 软键盘到底有没有真的被顶起来：个别 ROM/第三方输入法会静默吞掉 show()，
+    // 那就退到备用的可见输入框，保证用户一定能把 6 位输完
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    var imeSeen by remember { mutableStateOf(false) }
+    var fallback by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) { if (imeVisible) imeSeen = true }
+
+    // 只 show、不在输入过程中 hide：收起键盘只发生在用户「取消」或整层关闭时
+    fun showIme() {
+        keyboard?.show()
+        val window = view.context.findActivity()?.window ?: return
+        WindowInsetsControllerCompat(window, view).show(WindowInsetsCompat.Type.ime())
+    }
 
     LaunchedEffect(Unit) {
         focus.requestFocus()
-        keyboard?.show()
+        showIme()
+        delay(1200)
+        if (!imeSeen) fallback = true
     }
-    // 提交过一次就把格子清空：原来格子一直停在 6 位，之后每按一个数字又拿同一串码去提交，
-    // 一分钟里撞满电视的 8 次限流，就变成「怎么输都配不上」
-    LaunchedEffect(attempt) {
-        if (attempt > 0) {
-            code = ""
+
+    // 每提交一次码就把格子清空、重新要回焦点；一次配对等回来（busy 结束）也把键盘顶回来，
+    // 全程不重建输入层，避免焦点被系统重置后输入法自己收起来
+    LaunchedEffect(attempt, busy) {
+        if (attempt > 0) code = ""
+        if (!busy) {
             focus.requestFocus()
+            showIme()
         }
     }
 
-    Box {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            repeat(6) { i ->
-                val ch = code.getOrNull(i)
-                val active = i == code.length
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                                .copy(alpha = if (ch != null) 1f else 0.45f),
-                            shape = RoundedCornerShape(10.dp),
-                        )
-                        .border(
-                            width = if (active) 1.5.dp else 0.dp,
-                            color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            shape = RoundedCornerShape(10.dp),
-                        )
-                        .clickable(enabled = !busy) { focus.requestFocus() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = ch?.toString() ?: "",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
+    LaunchedEffect(fallback) {
+        if (fallback) {
+            focus.requestFocus()
+            showIme()
         }
-        // 透明的真输入框铺在格子上面，负责接系统键盘
-        BasicTextField(
-            value = code,
-            onValueChange = { raw ->
-                if (busy) return@BasicTextField
-                val digits = raw.filter { it.isDigit() }.take(6)
+    }
+
+    // 唯一的输入入口：不论上面挂的是透明框还是备用可见框，都走这一个校验
+    val accept: (String) -> Unit = { raw ->
+        if (!busy) {
+            val digits = raw.filter { it.isDigit() }.take(6)
+            if (digits != code) {
                 code = digits
                 if (digits.length == 6) onComplete(digits)
-            },
-            singleLine = true,
-            textStyle = TextStyle(color = Color.Transparent, fontSize = 1.sp),
-            cursorBrush = SolidColor(Color.Transparent),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.NumberPassword,
-                imeAction = ImeAction.Done,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .focusRequester(focus),
-        )
+            }
+        }
     }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                repeat(6) { i ->
+                    val ch = code.getOrNull(i)
+                    val active = i == code.length
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .background(
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                                    .copy(alpha = if (ch != null) 1f else 0.45f),
+                                shape = RoundedCornerShape(10.dp),
+                            )
+                            .border(
+                                width = if (active) 1.5.dp else 0.dp,
+                                color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp),
+                            )
+                            .clickable(enabled = !busy) {
+                                focus.requestFocus()
+                                showIme()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = ch?.toString() ?: "",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+            // 常规路径：一个真输入框整条盖住 6 格，点哪里都是同一个焦点，换位不再抢焦点
+            if (!fallback) {
+                BasicTextField(
+                    value = code,
+                    onValueChange = accept,
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.Transparent, fontSize = 16.sp),
+                    cursorBrush = SolidColor(Color.Transparent),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .focusRequester(focus),
+                )
+            }
+        }
+        // 备用路径：键盘被 ROM 吞掉时，给一个看得见、点得到的原生数字输入框
+        if (fallback) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = code,
+                onValueChange = accept,
+                singleLine = true,
+                label = { Text("在这里输 6 位数字") },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus),
+            )
+        }
+    }
+}
+
+/** 从 Compose 的 Context 里捞出 Activity：拿 window 才能直接操作输入法窗口 */
+private tailrec fun android.content.Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

@@ -69,6 +69,8 @@ fun TvInputBar(
     focusSignal: Int,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 配对层等浮层开着时由上层置 true：本条不再主动收起键盘，键盘交给浮层 */
+    imeHold: Boolean = false,
 ) {
     val palette = statusPalette()
 
@@ -92,8 +94,11 @@ fun TvInputBar(
     }
 
     // 断线时清掉焦点，避免键盘还挂着
-    LaunchedEffect(state.stage) {
-        if (!state.stage.canType) {
+    // [imeHold] = 外面有浮层正在用键盘（配对层）：此时键盘不归本条管，
+    // 一次都不许收 —— 否则电视那边状态一变（正在连/要配对），这里就把配对码输到一半的键盘顶掉
+    LaunchedEffect(state.stage, imeHold) {
+        if (imeHold) return@LaunchedEffect
+        if (!state.stage.canType && focused) {
             focused = false
             keyboard?.hide()
         }

@@ -34,6 +34,8 @@ internal fun RemoteImeBar(
     gapBottomPx: Float,
     contentTopPx: Float,
     modifier: Modifier = Modifier,
+    /** 配对层等浮层开着时置 true：输入条不再主动收起键盘 */
+    imeHold: Boolean = false,
 ) {
     val density = LocalDensity.current
     val barHeightPx = with(density) { TvInputBarHeight.toPx() }
@@ -69,6 +71,7 @@ internal fun RemoteImeBar(
             onTap = onTap,
             focusSignal = focusSignal,
             onSend = onSend,
+            imeHold = imeHold,
         )
     }
 }

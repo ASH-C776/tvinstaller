@@ -874,6 +874,8 @@ fun RemoteScreen(
                 gapBottomPx = topKeyTopWin,
                 contentTopPx = contentTopWin,
                 modifier = Modifier.align(Alignment.TopStart),
+                // 配对层开着时键盘归配对层：本条不许再把它收起来
+                imeHold = showPair,
             )
 
             /* ---------- 两条分界线现在作为布局元素放在三段 Column 里，保证线距严格相等 ---------- */
