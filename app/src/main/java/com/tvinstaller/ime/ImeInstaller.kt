@@ -37,7 +37,7 @@ object ImeInstaller {
         onStage: (String) -> Unit,
     ): Result {
         if (presence is ImePresence.Installed && !presence.isDefault) {
-            onStage("正在切换默认输入法…")
+            onStage("正在设成默认输入法…")
             return if (ImePack.setDefault(dadb)) Result.Ready else Result.NeedManualSwitch
         }
         return when (val r = ImePack.install(context, dadb, onStage)) {

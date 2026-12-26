@@ -67,20 +67,20 @@ fun imeBarState(
     if (installing) return ImeBarState(ImeStage.Busy, installStage.ifBlank { "正在安装卡喵输入法…" })
     if (probing) return ImeBarState(ImeStage.Busy, "正在检查电视输入法…")
 
-    if (!hasIp) return ImeBarState(ImeStage.NoIp, "先在设置里添加电视 IP")
-    if (adbConnecting) return ImeBarState(ImeStage.AdbDown, "正在连接电视…")
+    if (!hasIp) return ImeBarState(ImeStage.NoIp, "设置里加电视 IP")
+    if (adbConnecting) return ImeBarState(ImeStage.AdbDown, "正在连电视…")
     if (!adbConnected) {
-        return ImeBarState(ImeStage.AdbDown, "连不到电视 · 检查同一 Wi-Fi、电视是否开机")
+        return ImeBarState(ImeStage.AdbDown, "电视没连上 · 点一下重试")
     }
 
     when (presence) {
-        ImePresence.Missing -> return ImeBarState(ImeStage.NotInstalled, "电视上还没装卡喵输入法")
+        ImePresence.Missing -> return ImeBarState(ImeStage.NotInstalled, "电视没装卡喵输入法")
         is ImePresence.Installed -> if (!presence.isDefault) {
-            val who = presence.currentLabel.ifBlank { "其他输入法" }
-            return ImeBarState(ImeStage.NotDefault, "电视现在用的是「$who」· 点一下切回卡喵")
+            val who = presence.currentLabel.ifBlank { "别的输入法" }
+            return ImeBarState(ImeStage.NotDefault, "电视在用「$who」· 点一下切回")
         }
         // 查不到就别下结论：宁可说不知道，也别误报成「不是默认」
-        null -> return ImeBarState(ImeStage.Reconnecting, "暂时读不到电视输入法状态 · 点一下重试")
+        null -> return ImeBarState(ImeStage.Reconnecting, "读不到状态 · 点一下重试")
     }
 
     return when (link) {
@@ -88,15 +88,15 @@ fun imeBarState(
             if (link.boundElsewhere) {
                 // 电视已经绑着某台手机：不是"第一次配"，是这台手机的令牌丢了/被顶了。
                 // 电视端在收到这次失败后会临时把配对码亮出来，所以提示要指向"看面板"
-                ImeBarState(ImeStage.Unpaired, "电视没认出这台手机 · 面板上已显示配对码")
+                ImeBarState(ImeStage.Unpaired, "电视不认识这台手机 · 看配对码")
             } else {
-                ImeBarState(ImeStage.Unpaired, "需要配对 · 电视面板上有 6 位码")
+                ImeBarState(ImeStage.Unpaired, "要配对 · 看电视上的 6 位码")
             }
-        ImeLinkState.Connecting -> ImeBarState(ImeStage.Reconnecting, "正在连接电视输入…")
-        is ImeLinkState.Failed -> ImeBarState(ImeStage.Reconnecting, "电视输入断开 · 正在重连…")
+        ImeLinkState.Connecting -> ImeBarState(ImeStage.Reconnecting, "正在连电视输入…")
+        is ImeLinkState.Failed -> ImeBarState(ImeStage.Reconnecting, "输入断了 · 正在重连…")
         is ImeLinkState.Connected ->
-            if (fieldMissing) ImeBarState(ImeStage.NoField, "在电视上点一下输入框再回来")
-            else ImeBarState(ImeStage.Ready, "在电视上打字")
-        ImeLinkState.Idle -> ImeBarState(ImeStage.Reconnecting, "点击启用电视文字输入")
+            if (fieldMissing) ImeBarState(ImeStage.NoField, "先在电视上点一下输入框")
+            else ImeBarState(ImeStage.Ready, "可以打字了")
+        ImeLinkState.Idle -> ImeBarState(ImeStage.Reconnecting, "点这里开始打字")
     }
 }

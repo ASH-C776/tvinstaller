@@ -124,7 +124,7 @@ object ImePack {
             is InstallOutcome.Failure -> return ImeInstallResult.Failed(outcome.message)
         }
 
-        onStage("正在启用并设为默认输入法…")
+        onStage("正在设成默认输入法…")
         val resolved = setDefault(dadb)
         runCatching { apk.delete() }
         return if (resolved) ImeInstallResult.Ok else ImeInstallResult.InstalledNotDefault
