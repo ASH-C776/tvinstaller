@@ -12,9 +12,10 @@ package com.tvinstaller.data
  * 查不到就返回 null，列表照常显示包名，不阻塞加载。
  *
  * 维护约定：
- * 1. 一个显示名称可以对应多个包名（渠道版 / 预装版 / 套壳版各占一行），写成 `名称 to listOf(包名…)`；
+ * 1. 一个显示名称可以对应多个包名（渠道版 / 预装版 / 手机版各占一行），写成 `名称 to listOf(包名…)`；
  * 2. 拿不准的包名宁可不写——写错比缺失更有害，缺失还能靠长按备注补；
- * 3. 只收「包名确认过」的条目；包名来自电视实测、官方商店信息或开源 TV 客户端项目。
+ * 3. 数据来源：电视实测包列表、电视自带应用管理面板逐条核对，
+ *    以及公开的 TV 端包名整理（CSDN《TV版应用包名 TV常用apk包名》、ZNDS / 当贝商店信息）。
  */
 object TvAppNames {
 
@@ -23,37 +24,56 @@ object TvAppNames {
      * 分组只是给人看的注释，数据结构就是一张扁平表。
      */
     private val GROUPS: Map<String, List<String>> = linkedMapOf(
-        // ---------- 主流视频平台（TV 版，多为牌照方套壳名） ----------
-        "奇异果TV" to listOf("com.gitvdemo.video"),                      // 银河奇异果（爱奇艺 TV）
-        "极光TV" to listOf("com.ktcp.video"),                            // 云视听极光（腾讯视频 TV）
-        "酷喵" to listOf("com.cibn.tv"),                                 // CIBN 酷喵（优酷 TV）
+        // ---------- 主流视频平台（TV 版多为牌照方套壳名） ----------
+        "银河奇异果" to listOf("com.gitvdemo.video"),                     // 爱奇艺 TV
+        "云视听极光" to listOf("com.ktcp.video"),                          // 腾讯视频 TV
+        "CIBN酷喵" to listOf("com.cibn.tv"),                              // 优酷 TV
         "芒果TV" to listOf("com.starcor.mango", "com.hunantv.imgo.activity"),
-        "云视听小电视" to listOf("com.xiaodianshi.tv.yst"),               // bilibili TV 官方
-        "BBLL" to listOf("blbl.cat3399"),                                // 第三方 bilibili TV 客户端
+        "云视听小电视" to listOf("com.xiaodianshi.tv.yst"),                // bilibili TV 官方
+        "BBLL" to listOf("blbl.cat3399"),                                  // 第三方 bilibili TV 客户端
         "哔哩哔哩" to listOf("tv.danmaku.bili"),
         "腾讯视频" to listOf("com.tencent.qqlive"),
         "爱奇艺" to listOf("com.qiyi.video"),
         "优酷" to listOf("com.youku.arch.video"),
         "抖音" to listOf("com.ss.android.ugc.aweme"),
+        "西瓜视频" to listOf("com.ixigua.android.tv.wasu"),
         "快手" to listOf("com.smile.gifmaker"),
+        "斗鱼" to listOf("com.douyu.xl.douyutv"),
+        "虎牙" to listOf("com.duowan.kiwitv"),
+        "CIBN高清视频" to listOf("cn.cibntv.ott"),
+        "CIBN聚精彩" to listOf("com.pplive.androidxl"),
+        "电视猫" to listOf("com.moretv.android"),
+        "电视家" to listOf("com.dianshijia.newlive", "com.elinkway.tvlive2"),
+        "HDP直播" to listOf("hdpfans.com"),
+        "飞牛TV" to listOf("com.trim.tv"),
+        "网易爆米花" to listOf("com.netease.filmlytv"),
         "YouTube" to listOf("com.google.android.youtube", "com.google.android.youtube.tv"),
-        "SmartTube" to listOf("org.smarttube.stable"),                   // 第三方 YouTube TV 客户端
+        "SmartTube" to listOf("org.smarttube.stable"),                     // 第三方 YouTube TV 客户端
         "Netflix" to listOf("com.netflix.ninja"),
         "Disney+" to listOf("com.disney.disneyplus"),
         "夸克TV" to listOf("com.quark.yun.tv"),
         "夸克" to listOf("com.quark.browser"),
+
+        // ---------- 社交 / 图文 ----------
         "微信" to listOf("com.tencent.mm"),
         "QQ" to listOf("com.tencent.mobileqq"),
         "微博" to listOf("com.sina.weibo"),
         "小红书" to listOf("com.xingin.xhs"),
+        "快看漫画" to listOf("com.kuaikan.comic.tv"),
+        "汽车之家" to listOf("com.autohome.tvautohome"),
+        "熊猫阅读" to listOf("com.panda.reader"),
+        "头条资讯" to listOf("com.tv.topnews"),
 
         // ---------- 音乐 / K 歌 / 有声 ----------
         "QQ音乐" to listOf("com.tencent.qqmusic", "com.tencent.qqmusictv"),
+        "酷我音乐" to listOf("cn.kuwo.music.tv"),
         "网易云音乐" to listOf("com.netease.cloudmusic"),
         "酷狗音乐" to listOf("com.kugou.android"),
-        "全民K歌" to listOf("com.tencent.karaoke"),
-        "唱吧" to listOf("com.changba"),
-        "喜马拉雅" to listOf("com.ximalaya.ting.android"),
+        "咪咕爱唱" to listOf("com.iflytek.aichang.tv"),
+        "全民K歌" to listOf("com.tencent.karaoke", "com.tencent.karaoketv"),
+        "唱吧" to listOf("com.changba", "com.changba.sd"),
+        "百灵K歌" to listOf("com.lutongnet.kalaok2"),
+        "喜马拉雅" to listOf("com.ximalaya.ting.android", "cn.tvapp88888888.ximalayafm"),
 
         // ---------- 本地播放器 ----------
         "VLC" to listOf("org.videolan.vlc"),
@@ -61,23 +81,54 @@ object TvAppNames {
         "Kodi" to listOf("org.xbmc.kodi"),
         "Plex" to listOf("com.plexapp.android"),
 
-        // ---------- 应用市场 / 桌面 / 直播 ----------
-        "当贝市场" to listOf("com.coocaa.dangbeimarket"),                 // 创维预装的当贝
+        // ---------- 应用市场 / 桌面 / 系统工具 ----------
+        "当贝市场" to listOf("com.dangbeimarket", "com.coocaa.dangbeimarket"),
         "当贝桌面" to listOf("com.dangbei.tvlauncher"),
         "沙发管家" to listOf("com.shafa.market"),
-        "电视家" to listOf("com.dianshijia.newlive"),
+        "装机必备" to listOf("com.tv.zhuangjibibei"),
+        "悟空遥控器" to listOf("com.wukongtv.wkhelper"),
+        "UC浏览器TV" to listOf("com.ucbrowser.tv"),
+        "一键清理" to listOf("com.qq.cleaning"),
+        "视频加速器" to listOf("com.tv.shipinjiasu"),
 
         // ---------- 投屏 ----------
-        "乐播投屏" to listOf("com.hpplay.happycast"),
+        "乐播投屏" to listOf("com.hpplay.happyplay.aw", "com.hpplay.happycast"),
+
+        // ---------- 购物 ----------
+        "电视淘宝" to listOf("rca.rc.tvtaobao"),
+        "苏宁易购" to listOf("com.suning.tv.ebuy"),
+
+        // ---------- 运动健康 ----------
+        "当贝健身" to listOf("com.dangbei.health.fitness"),
+        "氧气瑜伽" to listOf("com.dangbei.yoga"),
+        "即刻运动" to listOf("com.fittime.tv.common"),
+        "Keep" to listOf("com.gotokeep.androidtv"),
+
+        // ---------- 教育 / 亲子 ----------
+        "互动白板" to listOf("com.sylincom.education"),
+        "贝瓦儿歌" to listOf("com.slanissue.tv.erge"),
+        "儿歌多多" to listOf("com.duoduo.child.story4tv"),
+        "悟空识字" to listOf("air.com.gongfubb.wksz.tv"),
+        "悟空数学" to listOf("air.com.gongfubb.wk123.tv"),
+        "小学名师课堂" to listOf("com.geling.view.gelingtv_XX_tongbu_dangbei"),
+        "爱奇艺儿童版" to listOf("com.happy.wonderland"),
+        "亲宝宝TV版" to listOf("com.dw.btime.tv"),
+
+        // ---------- 游戏 ----------
+        "JJ斗地主" to listOf("cn.jj.tv"),
+        "地铁跑酷" to listOf("com.minicliphr.subwaysurfing"),
 
         // ---------- 网盘 / 下载 ----------
         "百度网盘" to listOf("com.baidu.netdisk"),
         "迅雷" to listOf("com.xunlei.downloadprovider"),
 
-        // ---------- 工具 ----------
+        // ---------- 工具 / 相册 ----------
         "CX 文件管理器" to listOf("com.cxinventor.file.explorer"),
         "Clash Meta" to listOf("com.github.metacubex.clash.meta"),
         "创维麦克风" to listOf("com.skyworth.microphone"),
+        "MT Photos" to listOf("com.mtmttech.tv"),
+        "Aerial" to listOf("app.orchard.tv"),
+        "BT" to listOf("com.chinasoul.bt"),
 
         // ---------- 自家应用 ----------
         "卡喵媒体库" to listOf("com.kijeye.kamiao.media"),
