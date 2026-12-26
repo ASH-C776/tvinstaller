@@ -2,11 +2,13 @@ package com.tvinstaller.ui.apps
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,10 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,50 +56,88 @@ import com.tvinstaller.R
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.RunningApp
 import com.tvinstaller.adb.RunningApps
+import com.tvinstaller.data.TvAppNames
 import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.theme.Radius
 import com.tvinstaller.ui.theme.Spacing
 import com.tvinstaller.ui.theme.statusPalette
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** 弹层里的两个分段：运行中 / 收藏 */
+private enum class AppTab(val label: String) {
+    RUNNING("运行中"),
+    FAVORITES("收藏"),
+}
+
 /**
- * 运行中应用弹层：列出电视上正在跑的第三方应用，前台项高亮，右侧常驻关闭按钮。
+ * 应用弹层：上「运行中」、上「收藏」，默认停在「运行中」。
  *
- * 关闭 = `am force-stop`，不做长按关闭 / 侧滑 / 二次确认（产品定稿）；
- * 点完给一行轻提示并刷新列表。列表项只有文字（不画应用图标）：
- * 有备注显示备注，没有就显示包名。长按整行（关闭钮以外）弹备注输入框。
+ * 运行中：只列第三方应用（`pm list packages -3` + `ps -A`），前台项高亮 + 「前台」标签，
+ * 右侧常驻关闭钮（`am force-stop`，不二次确认），长按整行弹「备注 / 忽略 / 收藏」。
+ *
+ * 收藏：只存包名，进来时现查一次运行状态 —— 绿点＝在跑、红点＝装了没跑、灰点＝已卸载；
+ * 整行点一下就直接启动（`monkey` → `am start` 兜底），启动成功给一行提示后自动收起。
+ *
+ * 数据一律现查（打开补一次 + 手动刷新，不轮询）；忽略只是本地隐藏，既不卸载也不停进程。
+ * 名称统一按「用户备注 > 内置对照表 [TvAppNames] > 原始包名」，副行恒显示包名。
  * 外壳复用 [AppSheet]，卡片与文字层级照搬安装弹层。
  */
 @Composable
 fun RunningAppsSheet(onDismiss: () -> Unit) {
     val adbState by AppGraph.adb.state.collectAsState()
+    val snapshot by AppGraph.running.snapshot.collectAsState()
+    val refreshing by AppGraph.running.refreshing.collectAsState()
+    val fetchError by AppGraph.running.error.collectAsState()
     val scope = rememberCoroutineScope()
 
-    var apps by remember { mutableStateOf<List<RunningApp>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(AppTab.RUNNING) }
+
+    // 备注 / 忽略 / 收藏：全在本地 SP 里，改完即回读，不碰电视
+    var notes by remember { mutableStateOf(AppGraph.prefs.getAppNotes()) }
+    var ignored by remember { mutableStateOf(AppGraph.prefs.getIgnoredApps()) }
+    var favorites by remember { mutableStateOf(AppGraph.prefs.getFavoriteApps()) }
+
+    // 收藏页要判断「还装不装」：进收藏页时查一次全量包列表
+    var installed by remember { mutableStateOf<Set<String>?>(null) }
+    var checkingInstalled by remember { mutableStateOf(false) }
+
     var tip by remember { mutableStateOf<String?>(null) }
     var tipOk by remember { mutableStateOf(true) }
     var busyPackage by remember { mutableStateOf<String?>(null) }
-    // 备注：包名 → 备注名，持久化在本地，改完立刻回读
-    var notes by remember { mutableStateOf(AppGraph.prefs.getAppNotes()) }
+    var launching by remember { mutableStateOf<String?>(null) }
     // 正在改备注的包名（null = 没有弹输入框）
     var editing by remember { mutableStateOf<String?>(null) }
+    // 长按选中的包名（null = 没有弹操作菜单）
+    var acting by remember { mutableStateOf<String?>(null) }
+    // 「已忽略应用」管理面板
+    var managingIgnored by remember { mutableStateOf(false) }
 
-    // 别名兜底：本 App 装过的包，用最近安装记录里的 apk 文件名当补一行小字；其余只显示包名
-    val apkLabels = remember {
-        AppGraph.prefs.getRecentInstalls()
-            .associate { it.packageName to it.apkName.removeSuffix(".apk") }
+    // 缓存已在手，这里只是补一次最新；撞上正在跑的那一路会被单飞闸门挡掉
+    LaunchedEffect(Unit) { AppGraph.running.refresh() }
+
+    // 每次进「收藏」都现查一次安装状态，不缓存、不轮询
+    LaunchedEffect(tab, adbState) {
+        if (tab != AppTab.FAVORITES || adbState != AdbState.Connected) return@LaunchedEffect
+        checkingInstalled = true
+        installed = AppGraph.adb.withConnection { RunningApps.installed(it) }
+        checkingInstalled = false
     }
 
-    val refresh: suspend () -> Unit = {
-        loading = true
-        apps = AppGraph.adb.withConnection { RunningApps.list(it) } ?: emptyList()
-        loading = false
+    // 忽略只在 UI 层生效：取消忽略立刻能看到，不必重跑 ADB
+    val running = remember(snapshot) { snapshot?.apps.orEmpty() }
+    val runningSet = remember(running) { running.map { it.packageName }.toSet() }
+
+    val visibleRunning = remember(running, ignored) {
+        running.filterNot { it.packageName in ignored }
+    }
+    val visibleFavorites = remember(favorites, ignored) {
+        favorites.filterNot { it in ignored }
     }
 
-    LaunchedEffect(adbState) {
-        if (adbState == AdbState.Connected) refresh() else apps = emptyList()
-    }
+    /** 显示名：用户备注 > 内置对照表 > 包名（三处共用同一套规则） */
+    fun labelOf(pkg: String): String =
+        notes[pkg]?.takeIf { it.isNotBlank() } ?: TvAppNames.of(pkg) ?: pkg
 
     AppSheet(onDismiss = onDismiss) {
         Column(
@@ -103,18 +146,40 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
         ) {
-            // 标题行：与安装弹层同一套「标题 + 右上关闭」
+            // 标题行：与安装弹层同一套「标题 + 右上操作」
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "运行中的应用",
+                    text = "应用",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+                IconButton(
+                    onClick = {
+                        tip = null
+                        AppGraph.running.refresh()
+                    },
+                    enabled = adbState == AdbState.Connected && !refreshing,
+                ) {
+                    if (refreshing) {
+                        // 转圈时占同样的位置，标题行不会因为换图标而左右跳
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "刷新",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Filled.Close,
@@ -123,62 +188,203 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                     )
                 }
             }
+
+            Spacer(Modifier.height(Spacing.Md))
+
+            // 分段 Tab：与设置页「主题 / 震动」同一套观感（44dp、10dp 圆角、选中主色填充）
+            TabRow(
+                options = AppTab.entries,
+                selected = tab,
+                onSelect = { tab = it },
+            )
+
+            Spacer(Modifier.height(Spacing.Sm))
             Text(
-                text = "只列第三方应用 · 长按可备注 · 点右侧关闭",
+                text = when (tab) {
+                    AppTab.RUNNING -> "只列第三方应用 · 点右侧关闭 · 长按可备注、忽略或收藏"
+                    AppTab.FAVORITES -> "点一下启动 · 长按可备注、忽略或取消收藏"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
             )
 
-            if (tip != null) {
-                Spacer(Modifier.height(6.dp))
-                val palette = statusPalette()
-                Text(
-                    text = tip!!,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = if (tipOk) palette.green else palette.red,
-                )
+            // 有忽略过才出现这一行入口，平时不占地方
+            if (ignored.isNotEmpty()) {
+                TextButton(
+                    onClick = { managingIgnored = true },
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Text(
+                        text = "已忽略 ${ignored.size} 个应用 · 管理",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
 
-            Spacer(Modifier.height(12.dp))
+            // 一行轻提示：优先报操作结果，其次报抓取失败（失败时右侧给重试）
+            val notice = tip ?: fetchError
+            if (notice != null || checkingInstalled) {
+                Spacer(Modifier.height(6.dp))
+                val palette = statusPalette()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = notice ?: "正在确认收藏项状态…",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        // 抓取失败只是「先看旧的」，用中性灰，不用红——列表还好好的
+                        color = when {
+                            notice == null -> palette.gray
+                            tip == null -> palette.gray
+                            tipOk -> palette.green
+                            else -> palette.red
+                        },
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (fetchError != null && tip == null) {
+                        TextButton(
+                            onClick = { AppGraph.running.refresh() },
+                            contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
+                        ) {
+                            Text("重试", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
 
-            when {
-                adbState != AdbState.Connected -> HintText("未连接电视")
-                loading && apps.isEmpty() -> HintText("正在读取电视上的应用…")
-                apps.isEmpty() -> HintText("电视上没有正在运行的第三方应用")
-                else -> LazyColumn(
-                    // 列表自己滚，弹层高度不再随条目数长到顶
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
-                ) {
-                    items(apps, key = { it.packageName }) { app ->
-                        RunningAppRow(
-                            app = app,
-                            note = notes[app.packageName],
-                            apkLabel = apkLabels[app.packageName]?.takeIf { it.isNotBlank() },
-                            busy = busyPackage == app.packageName,
-                            onLongPress = { editing = app.packageName },
-                            onStop = {
-                                scope.launch {
-                                    busyPackage = app.packageName
-                                    val ok = AppGraph.adb
-                                        .withConnection { RunningApps.forceStop(it, app.packageName) } == true
-                                    busyPackage = null
-                                    tipOk = ok
-                                    tip = if (ok) "已关闭 ${app.packageName}" else "关闭失败：${app.packageName}"
-                                    refresh()
+            Spacer(Modifier.height(Spacing.Md))
+
+            if (adbState != AdbState.Connected) {
+                HintText("未连接电视")
+            } else {
+                when (tab) {
+                    AppTab.RUNNING -> {
+                        when {
+                            // 缓存为空且正在读：只有在「第一次打开且没预加载到」时才会看到这句
+                            snapshot == null && refreshing -> HintText("正在读取电视上的应用…")
+                            snapshot == null -> HintText("电视上没有正在运行的第三方应用")
+                            visibleRunning.isEmpty() -> HintText("当前没有可显示的应用")
+                            else -> LazyColumn(
+                                // 列表自己滚，弹层高度不再随条目数长到顶
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 380.dp),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                            ) {
+                                items(visibleRunning, key = { it.packageName }) { app ->
+                                    RunningAppRow(
+                                        app = app,
+                                        // 内置对照表只补名字：查不到就是 null，行里继续显示包名
+                                        title = labelOf(app.packageName),
+                                        note = notes[app.packageName],
+                                        busy = busyPackage == app.packageName,
+                                        onLongPress = { acting = app.packageName },
+                                        onStop = {
+                                            scope.launch {
+                                                busyPackage = app.packageName
+                                                val ok = AppGraph.running.stop(app.packageName)
+                                                busyPackage = null
+                                                tipOk = ok
+                                                val shown = labelOf(app.packageName)
+                                                tip = if (ok) "已关闭 $shown" else "关闭失败：$shown"
+                                            }
+                                        },
+                                    )
                                 }
-                            },
-                        )
+                            }
+                        }
+                    }
+
+                    AppTab.FAVORITES -> {
+                        if (visibleFavorites.isEmpty()) {
+                            HintText("还没有收藏 · 长按运行中的应用即可加入")
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 380.dp),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                            ) {
+                                // 按显示名排序，改完备注顺序也跟着对
+                                val list = visibleFavorites.sortedBy { labelOf(it) }
+                                // 快照一次，避免在 when 里对委托属性做智能转换
+                                val knownInstalled = installed
+                                items(list, key = { it }) { pkg ->
+                                    FavoriteAppRow(
+                                        title = labelOf(pkg),
+                                        packageName = pkg,
+                                        note = notes[pkg],
+                                        state = when {
+                                            pkg in runningSet -> FavoriteState.RUNNING
+                                            knownInstalled != null && pkg !in knownInstalled -> FavoriteState.UNAVAILABLE
+                                            else -> FavoriteState.STOPPED
+                                        },
+                                        busy = launching == pkg,
+                                        onLongPress = { acting = pkg },
+                                        onLaunch = {
+                                            // 连点合并：一路启动没走完就不再发第二条命令
+                                            if (launching == null) {
+                                                scope.launch {
+                                                    launching = pkg
+                                                    val ok = AppGraph.adb.withConnection {
+                                                        RunningApps.launch(it, pkg)
+                                                    } == true
+                                                    launching = null
+                                                    if (ok) {
+                                                        tipOk = true
+                                                        tip = "已启动 ${labelOf(pkg)}"
+                                                        // 让它先露一眼提示，再收起弹层
+                                                        delay(500)
+                                                        onDismiss()
+                                                    } else {
+                                                        tipOk = false
+                                                        tip = "启动失败：${labelOf(pkg)}"
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    // 长按整行 → 备注输入框（复用项目既有的 AlertDialog + OutlinedTextField 写法）
+    // 长按整行 → 操作菜单（备注 / 忽略 / 收藏切换）
+    acting?.let { pkg ->
+        val isFav = pkg in favorites
+        AppActionDialog(
+            title = labelOf(pkg),
+            subtitle = pkg,
+            actions = buildList {
+                add(SheetAction(if (!notes[pkg].isNullOrBlank()) "修改备注" else "添加备注") {
+                    acting = null
+                    editing = pkg
+                })
+                add(SheetAction(if (isFav) "取消收藏" else "收藏") {
+                    val now = AppGraph.prefs.toggleFavoriteApp(pkg)
+                    favorites = AppGraph.prefs.getFavoriteApps()
+                    acting = null
+                    tipOk = true
+                    tip = if (now) "已收藏 ${labelOf(pkg)}" else "已取消收藏 ${labelOf(pkg)}"
+                })
+                add(SheetAction("忽略应用") {
+                    AppGraph.prefs.ignoreApp(pkg)
+                    ignored = AppGraph.prefs.getIgnoredApps()
+                    acting = null
+                    tipOk = true
+                    tip = "已忽略 ${labelOf(pkg)}"
+                })
+            },
+            footnote = "忽略只是从列表里藏起来，不会卸载、也不会停掉它。",
+            onDismiss = { acting = null },
+        )
+    }
+
+    // 长按 → 备注输入框（复用项目既有的 AlertDialog + OutlinedTextField 写法）
     val editingPackage = editing
     if (editingPackage != null) {
         val current = notes[editingPackage].orEmpty()
@@ -195,6 +401,206 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
             },
         )
     }
+
+    // 已忽略管理：只在这里取消忽略，不动电视上的任何东西
+    if (managingIgnored) {
+        IgnoredAppsDialog(
+            ignored = ignored,
+            labelOf = { pkg -> labelOf(pkg) },
+            onRestore = { pkg ->
+                AppGraph.prefs.unignoreApp(pkg)
+                ignored = AppGraph.prefs.getIgnoredApps()
+                tipOk = true
+                tip = "已恢复 ${labelOf(pkg)}"
+            },
+            onDismiss = { managingIgnored = false },
+        )
+    }
+}
+
+/** 操作菜单里的一条：文案 + 点完干什么（关菜单由调用方在 onClick 里顺手做） */
+private data class SheetAction(val label: String, val onClick: () -> Unit)
+
+/** 收藏项的三态：在跑 / 装着没跑 / 已经卸载 */
+private enum class FavoriteState { RUNNING, STOPPED, UNAVAILABLE }
+
+/**
+ * 两段分段选择：和设置页 SegmentedRow 同一套尺寸与配色
+ * （44dp 高、10dp 圆角、选中主色填充反白、未选中 surfaceVariant + 细描边）。
+ * 这里只有两项，所以单独写一份，省得把设置页那个私有组件抽出来动别处代码。
+ */
+@Composable
+private fun TabRow(
+    options: List<AppTab>,
+    selected: AppTab,
+    onSelect: (AppTab) -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, value ->
+            if (index > 0) Spacer(Modifier.width(Spacing.Sm))
+            val isSelected = value == selected
+            val shape = RoundedCornerShape(10.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(shape)
+                    .background(
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        shape = shape,
+                    )
+                    .then(
+                        if (isSelected) {
+                            Modifier
+                        } else {
+                            Modifier.border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
+                                shape = shape,
+                            )
+                        },
+                    )
+                    .clickable { onSelect(value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = value.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** 长按后的操作面板：动作条数不固定（运行中 3 条 / 收藏也是 3 条，未来可能增减） */
+@Composable
+private fun AppActionDialog(
+    title: String,
+    subtitle: String,
+    actions: List<SheetAction>,
+    footnote: String? = null,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(
+                    text = title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // 标题可能是备注名或对照表名字，副行永远给包名，避免「不知道点的是哪个包」
+                if (title != subtitle) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        text = {
+            Column {
+                actions.forEach { action ->
+                    TextButton(
+                        onClick = action.onClick,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) {
+                        Text(
+                            text = action.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                if (footnote != null) {
+                    Text(
+                        text = footnote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+/** 已忽略名单：逐条给「恢复」，恢复后立刻回到列表（前台状态照旧由电视侧判定） */
+@Composable
+private fun IgnoredAppsDialog(
+    ignored: Set<String>,
+    labelOf: (String) -> String,
+    onRestore: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("已忽略的应用") },
+        text = {
+            if (ignored.isEmpty()) {
+                Text(
+                    text = "没有忽略任何应用",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    ignored.sortedBy { labelOf(it) }.forEach { pkg ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = labelOf(pkg),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = pkg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(onClick = { onRestore(pkg) }) { Text("恢复") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成") }
+        },
+    )
 }
 
 /** 备注输入框：保存＝写库，清空＝删掉这条备注，取消＝原样退出 */
@@ -255,23 +661,23 @@ private fun HintText(text: String) {
 }
 
 /**
- * 列表项：纯文字（不画应用图标）。主行 = 备注名，没备注就用包名；副行给另一半信息，
- * 这样加了备注也不会丢掉「到底是哪个包」。长按整行弹备注框，关闭钮自己吃掉点击。
+ * 运行中列表项：纯文字（不画应用图标）。大字 = 备注 > 对照表 > 包名，小字恒为原始包名。
+ *
+ * 长按整行弹操作菜单；右侧关闭钮自己吃掉点击**和长按**，
+ * 否则在关闭钮上按住不放会穿透到整行的长按菜单。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RunningAppRow(
     app: RunningApp,
+    title: String,
     note: String?,
-    apkLabel: String?,
     busy: Boolean,
     onLongPress: () -> Unit,
     onStop: () -> Unit,
 ) {
     val palette = statusPalette()
     val hasNote = !note.isNullOrBlank()
-    val title = if (hasNote) note!! else app.packageName
-    val sub = if (hasNote) app.packageName else apkLabel
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -307,16 +713,15 @@ private fun RunningAppRow(
                         ForegroundTag()
                     }
                 }
-                if (sub != null) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = sub,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Spacer(Modifier.height(2.dp))
+                // 小字恒为原始包名：有备注/有对照名时也不丢「到底是哪个包」
+                Text(
+                    text = app.packageName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Spacer(Modifier.width(Spacing.Sm))
             // 常驻关闭按钮：圆形热区 36dp，波纹被圆形裁掉，直接停进程
@@ -324,7 +729,11 @@ private fun RunningAppRow(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .clickable(enabled = !busy, onClick = onStop),
+                    .combinedClickable(
+                        enabled = !busy,
+                        onClick = onStop,
+                        onLongClick = {},
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
@@ -341,6 +750,99 @@ private fun RunningAppRow(
                         modifier = Modifier.size(20.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 收藏列表项：左侧状态点 + 双行文字，右侧不放开闭钮（整行点击＝启动）。
+ *
+ * 点的颜色只用现有状态色：绿＝运行中、红＝装着没跑、灰＝已卸载（旁边补一句「未安装」，
+ * 不假装它在跑）。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FavoriteAppRow(
+    title: String,
+    packageName: String,
+    note: String?,
+    state: FavoriteState,
+    busy: Boolean,
+    onLongPress: () -> Unit,
+    onLaunch: () -> Unit,
+) {
+    val palette = statusPalette()
+    val hasNote = !note.isNullOrBlank()
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(enabled = !busy, onClick = onLaunch, onLongClick = onLongPress),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        ),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 状态点：8dp 圆点，颜色全部来自 statusPalette()
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when (state) {
+                            FavoriteState.RUNNING -> palette.green
+                            FavoriteState.STOPPED -> palette.red
+                            FavoriteState.UNAVAILABLE -> palette.gray
+                        },
+                    ),
+            )
+            Spacer(Modifier.width(Spacing.Md))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (hasNote) FontWeight.Medium else FontWeight.Normal,
+                    color = if (state == FavoriteState.UNAVAILABLE) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = packageName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (state == FavoriteState.UNAVAILABLE) {
+                        Spacer(Modifier.width(Spacing.Sm))
+                        Text(
+                            text = "未安装",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.gray,
+                        )
+                    }
+                }
+            }
+            if (busy) {
+                Spacer(Modifier.width(Spacing.Sm))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

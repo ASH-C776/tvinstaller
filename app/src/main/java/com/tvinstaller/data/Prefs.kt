@@ -256,6 +256,59 @@ class Prefs(context: Context) {
         sp.edit().putString(KEY_APP_NOTES, o.toString()).apply()
     }
 
+    /* ---------------- 运行中应用的忽略名单 ---------------- */
+
+    /**
+     * 被忽略的包名集合。只影响「运行中应用」列表的显示，
+     * 不卸载、不停进程，也不参与前台判定，取消忽略后立刻能再看到。
+     */
+    fun getIgnoredApps(): Set<String> =
+        // getStringSet 返回的实例不许改，复制一份出去
+        sp.getStringSet(KEY_APP_IGNORED, null)?.toSet() ?: emptySet()
+
+    fun setIgnoredApps(packages: Set<String>) {
+        sp.edit().putStringSet(KEY_APP_IGNORED, packages.toSet()).apply()
+    }
+
+    fun ignoreApp(packageName: String) {
+        if (packageName.isBlank()) return
+        setIgnoredApps(getIgnoredApps() + packageName)
+    }
+
+    fun unignoreApp(packageName: String) {
+        val cur = getIgnoredApps()
+        if (packageName in cur) setIgnoredApps(cur - packageName)
+    }
+
+    /* ---------------- 收藏的应用 ---------------- */
+
+    /**
+     * 收藏的包名集合，只存包名（不存名字/图标）。
+     * 名字一律现查（备注 > 内置对照表 > 包名），这样改了对照表或备注，收藏列表跟着变。
+     */
+    fun getFavoriteApps(): Set<String> =
+        sp.getStringSet(KEY_APP_FAV, null)?.toSet() ?: emptySet()
+
+    fun setFavoriteApps(packages: Set<String>) {
+        sp.edit().putStringSet(KEY_APP_FAV, packages.toSet()).apply()
+    }
+
+    fun isFavoriteApp(packageName: String): Boolean = packageName in getFavoriteApps()
+
+    /** 加/取消收藏；返回操作后「是否已收藏」 */
+    fun toggleFavoriteApp(packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        val cur = getFavoriteApps()
+        val now = packageName !in cur
+        setFavoriteApps(if (now) cur + packageName else cur - packageName)
+        return now
+    }
+
+    fun unfavoriteApp(packageName: String) {
+        val cur = getFavoriteApps()
+        if (packageName in cur) setFavoriteApps(cur - packageName)
+    }
+
     private fun save(list: List<IpEntry>) {
         val arr = JSONArray()
         list.forEach { e ->
@@ -280,6 +333,8 @@ private const val KEY_HAPTIC_V2 = "haptic_level_v2"
     private const val KEY_IME_TOKEN_LAST = "ime_token_last"
     private const val KEY_IME_TOKEN_LAST_IP = "ime_token_last_ip"
         private const val KEY_APP_NOTES = "app_notes"
+        private const val KEY_APP_IGNORED = "app_ignored"
+        private const val KEY_APP_FAV = "app_favorites"
 
         // 已废弃的旧键位（仅用于一次性清理）
         private const val LEGACY_CACHED_APPS = "cached_apps"
