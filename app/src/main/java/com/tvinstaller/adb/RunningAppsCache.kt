@@ -1,5 +1,6 @@
 package com.tvinstaller.adb
 
+import com.tvinstaller.util.Diag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,6 +16,9 @@ data class RunningSnapshot(
     val homePackages: Set<String>,
     val fetchedAt: Long,
 )
+
+/** 一键清除的结果：成功几个、哪几个没停掉（桌面包被 guard 拒绝的不算失败，直接跳过） */
+data class ClearRunningResult(val cleared: Int, val failed: List<String>)
 
 /**
  * 运行中应用的内存缓存。
@@ -94,6 +98,57 @@ class RunningAppsCache(private val adb: AdbManager) {
             refresh()
         }
         return ok
+    }
+
+    /**
+     * 一键清除：把 [packages] 里的应用逐个 `am force-stop`。
+     *
+     * 三条硬约束：
+     * 1. **再校验一次桌面**：缓存里的桌面包名之外，执行前现场再取一次并合并成 guard，
+     *    命中 guard 的直接跳过（绝不 force-stop 桌面，停了电视就黑屏）。
+     * 2. **串行**：整轮只开一条连接，一个包一条命令，前一条回包才发下一条，不并发抢 ADB 通道。
+     * 3. **失败不中断**：单个包失败只记进 failed，继续往下清。
+     *
+     * 清完把成功的包从缓存里摘掉，再刷一次列表。
+     */
+    suspend fun stopMany(packages: List<String>): ClearRunningResult {
+        if (packages.isEmpty()) return ClearRunningResult(0, emptyList())
+
+        val liveHome = runCatching { adb.withConnection { RunningApps.homePackages(it) } }
+            .getOrNull().orEmpty()
+        val guard = _snapshot.value?.homePackages.orEmpty() + liveHome
+
+        var cleared = 0
+        val failed = ArrayList<String>()
+        val gone = ArrayList<String>()
+
+        runCatching {
+            adb.withConnection { dadb ->
+                for (pkg in packages) {
+                    if (pkg in guard) {
+                        Diag.w("running.clear", "refused to stop guarded package: $pkg")
+                        continue
+                    }
+                    val ok = runCatching { RunningApps.forceStop(dadb, pkg, guard) }
+                        .onFailure { Diag.w("running.clear pkg=$pkg", it) }
+                        .getOrDefault(false)
+                    if (ok) {
+                        cleared++
+                        gone += pkg
+                    } else {
+                        failed += pkg
+                    }
+                }
+            }
+        }.onFailure { Diag.w("running.clear", it) }
+
+        if (gone.isNotEmpty()) {
+            _snapshot.value?.let { s ->
+                _snapshot.value = s.copy(apps = s.apps.filterNot { it.packageName in gone })
+            }
+        }
+        refresh()
+        return ClearRunningResult(cleared, failed)
     }
 
     private suspend fun fetch() {

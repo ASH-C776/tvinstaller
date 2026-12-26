@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -113,9 +114,20 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
     var acting by remember { mutableStateOf<String?>(null) }
     // 「已忽略应用」管理面板
     var managingIgnored by remember { mutableStateOf(false) }
+    // 一键清除进行中：按钮置灰 + 轻量 loading，防连点
+    var clearing by remember { mutableStateOf(false) }
+    // 运行中列表的滚动位置：每次刷新完成回到顶部
+    val runningListState = rememberLazyListState()
 
     // 缓存已在手，这里只是补一次最新；撞上正在跑的那一路会被单飞闸门挡掉
     LaunchedEffect(Unit) { AppGraph.running.refresh() }
+
+    // 刷新完成（快照换了新的抓取时间）就滚回列表最顶部：前台应用本来就置顶，回顶即可见
+    LaunchedEffect(snapshot?.fetchedAt) {
+        if (snapshot != null) {
+            runCatching { runningListState.scrollToItem(0) }
+        }
+    }
 
     // 每次进「收藏」都现查一次安装状态，不缓存、不轮询
     LaunchedEffect(tab, adbState) {
@@ -159,12 +171,57 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+                // 一键清除：只清当前「运行中」列表里的第三方应用，桌面已由数据层硬排除
+                if (tab == AppTab.RUNNING) {
+                    val clearEnabled = adbState == AdbState.Connected &&
+                        !refreshing && !clearing && visibleRunning.isNotEmpty()
+                    TextButton(
+                        onClick = {
+                            // 目标快照一次，清除过程中列表变化不影响本轮
+                            val targets = visibleRunning.map { it.packageName }
+                            if (targets.isEmpty() || clearing) return@TextButton
+                            scope.launch {
+                                clearing = true
+                                tip = null
+                                val result = AppGraph.running.stopMany(targets)
+                                clearing = false
+                                tipOk = result.failed.isEmpty()
+                                tip = when {
+                                    result.failed.isEmpty() -> "已清除 ${result.cleared} 个应用"
+                                    result.cleared == 0 -> "清除失败：${result.failed.size} 个应用"
+                                    else -> "已清除 ${result.cleared} 个，${result.failed.size} 个失败"
+                                }
+                            }
+                        },
+                        enabled = clearEnabled,
+                        contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
+                    ) {
+                        if (clearing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 1.5.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(Spacing.Xs))
+                        }
+                        Text(
+                            text = if (clearing) "清除中" else "一键清除",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = if (clearEnabled) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            },
+                        )
+                    }
+                }
                 IconButton(
                     onClick = {
                         tip = null
                         AppGraph.running.refresh()
                     },
-                    enabled = adbState == AdbState.Connected && !refreshing,
+                    enabled = adbState == AdbState.Connected && !refreshing && !clearing,
                 ) {
                     if (refreshing) {
                         // 转圈时占同样的位置，标题行不会因为换图标而左右跳
@@ -267,6 +324,7 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                             visibleRunning.isEmpty() -> HintText("当前没有可显示的应用")
                             else -> LazyColumn(
                                 // 列表自己滚，弹层高度不再随条目数长到顶
+                                state = runningListState,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = 380.dp),
