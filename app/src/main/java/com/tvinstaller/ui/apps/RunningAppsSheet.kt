@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,10 +86,10 @@ private enum class AppTab(val label: String) {
 }
 
 /**
- * 列表视口高度：两个 Tab **共用同一个固定高度**，切换时不重算、不闪变。
- * 空态提示也画在这个视口里（居中），所以「有列表 / 没列表」弹层高度都一样。
+ * 列表视口固定显示几行整行（不切半行）：两个 Tab **共用同一个高度**，切换时不重算、不闪变，
+ * 多出来的应用靠滑动看。视口高度按行高算出来，见 [listViewport] 的注释。
  */
-private val ListViewport = 380.dp
+private const val VisibleRows = 3
 
 /** 切换动画时长：横向滑动 + 淡入淡出，两个方向等长 */
 private const val TabSwitchMillis = 230
@@ -144,6 +145,15 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
     val runningListState = rememberLazyListState()
     // 收藏列表的滚动位置：切走再切回来不跳（状态挂在弹层上，不随页面销毁）
     val favoritesListState = rememberLazyListState()
+
+    // 列表视口高度 = 整整 VisibleRows 行的行高（+ 行间距），不多不少：
+    //   一行 = 上下内边距 12+12 + 大字行高 + 2dp + 小字行高（两种行结构一致）
+    // 行高从 Typography 的 lineHeight 现算，系统放大字号时视口跟着长，不会把第三行切一半
+    val typo = MaterialTheme.typography
+    val listViewport = with(LocalDensity.current) {
+        val rowHeight = 24.dp + typo.bodyLarge.lineHeight.toDp() + 2.dp + typo.bodySmall.lineHeight.toDp()
+        rowHeight * VisibleRows + Spacing.Sm * (VisibleRows - 1)
+    }
 
     // 读一次资源占用：失败保留上一次的值，不弹错误（纯粹是辅助信息）
     fun loadStats() {
@@ -360,11 +370,12 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
 
             Spacer(Modifier.height(Spacing.Md))
 
-            // 固定视口：两个 Tab 共用同一个高度，空态也画在里面，切换/清空列表时弹层高度都不动
+            // 固定视口：正好整 3 行的高度，两个 Tab 共用，空态也画在里面，
+            // 切换 / 清空列表时弹层高度都不动；不画滚动条，超出部分滑动查看
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(ListViewport),
+                    .height(listViewport),
             ) {
                 if (adbState != AdbState.Connected) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
