@@ -2,6 +2,7 @@ package com.tvinstaller.ui.apps
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -58,7 +59,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -154,6 +157,9 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
         val rowHeight = 24.dp + typo.bodyLarge.lineHeight.toDp() + 2.dp + typo.bodySmall.lineHeight.toDp()
         rowHeight * VisibleRows + Spacing.Sm * (VisibleRows - 1)
     }
+    // 提示行也恒定占一个 bodySmall 行高：切到收藏时「正在确认收藏项状态…」出现/消失，
+    // 弹层高度不变，标题行 / Tab / 按钮就不会跟着上下一跳
+    val noticeRowHeight = with(LocalDensity.current) { typo.bodySmall.lineHeight.toDp() }
 
     // 读一次资源占用：失败保留上一次的值，不弹错误（纯粹是辅助信息）
     fun loadStats() {
@@ -223,50 +229,57 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                // 一键清除：只清当前「运行中」列表里的第三方应用，桌面已由数据层硬排除
-                if (tab == AppTab.RUNNING) {
-                    val clearEnabled = adbState == AdbState.Connected &&
-                        !refreshing && !clearing && visibleRunning.isNotEmpty()
-                    TextButton(
-                        onClick = {
-                            // 目标快照一次，清除过程中列表变化不影响本轮
-                            val targets = visibleRunning.map { it.packageName }
-                            if (targets.isEmpty() || clearing) return@TextButton
-                            scope.launch {
-                                clearing = true
-                                tip = null
-                                val result = AppGraph.running.stopMany(targets)
-                                clearing = false
-                                tipOk = result.failed.isEmpty()
-                                tip = when {
-                                    result.failed.isEmpty() -> "已清除 ${result.cleared} 个应用"
-                                    result.cleared == 0 -> "清除失败：${result.failed.size} 个应用"
-                                    else -> "已清除 ${result.cleared} 个，${result.failed.size} 个失败"
-                                }
+                // 一键清除：只清当前「运行中」列表里的第三方应用，桌面已由数据层硬排除。
+                // 槽位恒定（收藏页淡出 + 禁用），不靠 if 增删子项 —— 否则标题行会瞬间重排，
+                // 右边的刷新 / 关闭钮跟着错一下
+                val onRunningTab = tab == AppTab.RUNNING
+                val clearAlpha by animateFloatAsState(
+                    targetValue = if (onRunningTab) 1f else 0f,
+                    animationSpec = tween(TabSwitchMillis),
+                    label = "clearAlpha",
+                )
+                val clearEnabled = onRunningTab && adbState == AdbState.Connected &&
+                    !refreshing && !clearing && visibleRunning.isNotEmpty()
+                TextButton(
+                    onClick = {
+                        // 目标快照一次，清除过程中列表变化不影响本轮
+                        val targets = visibleRunning.map { it.packageName }
+                        if (targets.isEmpty() || clearing) return@TextButton
+                        scope.launch {
+                            clearing = true
+                            tip = null
+                            val result = AppGraph.running.stopMany(targets)
+                            clearing = false
+                            tipOk = result.failed.isEmpty()
+                            tip = when {
+                                result.failed.isEmpty() -> "已清除 ${result.cleared} 个应用"
+                                result.cleared == 0 -> "清除失败：${result.failed.size} 个应用"
+                                else -> "已清除 ${result.cleared} 个，${result.failed.size} 个失败"
                             }
-                        },
-                        enabled = clearEnabled,
-                        contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
-                    ) {
-                        if (clearing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(12.dp),
-                                strokeWidth = 1.5.dp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(Spacing.Xs))
                         }
-                        Text(
-                            text = if (clearing) "清除中" else "一键清除",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = if (clearEnabled) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                            },
+                    },
+                    enabled = clearEnabled,
+                    modifier = Modifier.graphicsLayer { alpha = clearAlpha },
+                    contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
+                ) {
+                    if (clearing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.5.dp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Spacer(Modifier.width(Spacing.Xs))
                     }
+                    Text(
+                        text = if (clearing) "清除中" else "一键清除",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = if (clearEnabled) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        },
+                    )
                 }
                 IconButton(
                     onClick = {
@@ -338,12 +351,18 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                 }
             }
 
-            // 一行轻提示：优先报操作结果，其次报抓取失败（失败时右侧给重试）
+            // 一行轻提示：优先报操作结果，其次报抓取失败（失败时右侧给重试）。
+            // 这一行恒定占一个行高（空着也占），「正在确认收藏项状态…」出现/消失不会让弹层变高变矮
             val notice = tip ?: fetchError
-            if (notice != null || checkingInstalled) {
-                Spacer(Modifier.height(6.dp))
-                val palette = statusPalette()
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            val palette = statusPalette()
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(noticeRowHeight),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (notice != null || checkingInstalled) {
                     Text(
                         text = notice ?: "正在确认收藏项状态…",
                         style = MaterialTheme.typography.bodySmall,
@@ -355,6 +374,8 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                             tipOk -> palette.green
                             else -> palette.red
                         },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (fetchError != null && tip == null) {
@@ -371,11 +392,13 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
             Spacer(Modifier.height(Spacing.Md))
 
             // 固定视口：正好整 3 行的高度，两个 Tab 共用，空态也画在里面，
-            // 切换 / 清空列表时弹层高度都不动；不画滚动条，超出部分滑动查看
+            // 切换 / 清空列表时弹层高度都不动；不画滚动条，超出部分滑动查看。
+            // clipToBounds：横滑时两页都在视口里被裁住，不会把卡片画到圆角外面去
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(listViewport),
+                    .height(listViewport)
+                    .clipToBounds(),
             ) {
                 if (adbState != AdbState.Connected) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -623,7 +646,9 @@ private fun TabRow(
                 Text(
                     text = value.label,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    // 字重恒中等：选中与否只靠底色/文字色区分。
+                    // 之前选中切成 SemiBold 会在点下的那一瞬改文字宽度，看着像框在抖一下
+                    fontWeight = FontWeight.Medium,
                     color = fg,
                     maxLines = 1,
                 )
