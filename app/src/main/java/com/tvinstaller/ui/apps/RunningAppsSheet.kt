@@ -392,9 +392,14 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                                                     if (ok) {
                                                         tipOk = true
                                                         tip = "已启动 ${labelOf(pkg)}"
-                                                        // 让它先露一眼提示，再收起弹层
-                                                        delay(500)
-                                                        onDismiss()
+                                                        // 启动成功就切到「运行中」：它已经是前台，
+                                                        // 刷新回来后按既有规则排到最顶，回顶交给快照监听
+                                                        tab = AppTab.RUNNING
+                                                        AppGraph.running.refresh()
+                                                        // 电视切前台要几百毫秒才反映到 dumpsys：
+                                                        // 再补抓一次，别让列表停在「还没起来」的旧结果上
+                                                        delay(700)
+                                                        AppGraph.running.refresh()
                                                     } else {
                                                         tipOk = false
                                                         tip = "启动失败：${labelOf(pkg)}"
