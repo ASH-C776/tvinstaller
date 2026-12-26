@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import com.tvinstaller.ui.apps.RunningAppsSheet
 import com.tvinstaller.ui.components.BottomNavBar
 import com.tvinstaller.ui.components.BottomNavBarHeight
 import com.tvinstaller.ui.components.NavItem
@@ -42,7 +43,7 @@ import com.tvinstaller.ui.update.UpdateDialog
 
 private enum class ScreenName { HOME, SETTINGS }
 
-private enum class SheetName { NONE, INSTALL }
+private enum class SheetName { NONE, INSTALL, RUNNING }
 
 /** 遥控主页底部为悬浮导航条（高 68dp）+ 上下 12dp 外边距预留的空间，避免按键被压住 */
 private val NavBarReservedSpace: Dp = BottomNavBarHeight + 24.dp
@@ -140,6 +141,7 @@ class MainActivity : ComponentActivity() {
                                     NavItem.SETTINGS -> screen = ScreenName.SETTINGS
                                 }
                             },
+                            onOpenRunningApps = { sheet = SheetName.RUNNING },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
@@ -149,6 +151,7 @@ class MainActivity : ComponentActivity() {
                 }
                 when (sheet) {
                     SheetName.INSTALL -> InstallSheet(onDismiss = { sheet = SheetName.NONE })
+                    SheetName.RUNNING -> RunningAppsSheet(onDismiss = { sheet = SheetName.NONE })
                     SheetName.NONE -> Unit
                 }
                 // 在线更新弹窗挂在最外层，设置页手动检查时也能覆盖显示

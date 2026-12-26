@@ -1,5 +1,29 @@
 # 更新日志
 
+## [0.6.16] - 2026-12-26
+
+### 新功能（底栏居中入口 + 运行中应用管理弹层）
+
+- 底栏新增居中功能钮（不改动「安装」「设置」两个入口的布局与交互，不新增 Tab）
+  - `ui/components/BottomNavBar.kt`：外层改成 `Box`，胶囊 `Surface` 里仍是原来的两项等分 `Row`；圆形功能钮单独一层放在胶囊外（胶囊会裁剪子元素，放里面凸不出去），52dp、上移 8dp，主色底 + 24dp 图标，投影 8dp
+  - 新图标 `res/drawable/ic_nav_running.xml`：`material-design-icons-4.0.0/src/image/filter_none/materialiconsoutlined/24px.svg`（两枚错位叠放的方框＝安卓原生的多任务隐喻）
+  - `MainActivity.kt`：`SheetName` 增加 `RUNNING`，`onOpenRunningApps` 打开弹层
+- 新弹层 `ui/apps/RunningAppsSheet.kt`
+  - 外壳复用 `AppSheet`（下拉开、遮罩点击/返回键关闭），标题行照搬安装弹层「标题 + 右上关闭」
+  - 卡片复用安装页同款：`Card` + `surfaceVariant` 半透明底 + 14dp 圆角，行内 16dp 边距、`bodyLarge` 包名、`bodySmall` 副标题
+  - 前台项：底色加深（0.5→0.75）、图标转主色、包名右侧加「前台」胶囊标签（`primary` 12% 底 + `primary` 字，`RoundedCornerShape(Radius.Pill)`）
+  - 行尾常驻关闭圆钮：36dp 圆形热区、波纹被圆形裁掉，图标用已有 `ic_key_power`、颜色取 `statusPalette().red`
+  - 关闭 = `am force-stop`，无二次确认；点完在标题下给一行轻提示（绿/红取 `statusPalette()`）并自动刷新列表；执行中转 18dp 环形进度
+  - 列表用 `LazyColumn` 自滚，最高 380dp；未连接/读取中/空列表各有文字提示
+  - 名称映射只认本机记录：最近安装里同包名的 apk 文件名去掉 `.apk` 当人话名称，缺失就只显示包名，不阻塞功能
+- 数据层 `adb/RunningApps.kt`
+  - 一条 shell 往返取三段：`pm list packages -3` / `ps -A` / 前台信息（`dumpsys` 的 `grep` 在电视端执行，避免整份 dumpsys 经 PTY 拖回手机）
+  - 前台识别：先 `ResumedActivity`（含 `mResumedActivity`、`topResumedActivity` 写法），退化 `mFocusedWindow`，再退化 `mCurrentFocus`
+  - 「在跑」= `ps -A` 最后一列进程名（`pkg:子进程` 取冒号前）与第三方包集合取交集
+  - `force-stop` 前用 `[A-Za-z0-9_.]+` 校验包名，避免拼进奇怪字符
+
+实测：同一串命令在手机上跑通（第三方包 122 个 → 运行中 12 个，前台 `com.tencent.mm` 正确命中并排首位）。编译通过、已装机 `192.168.31.145:5555`（`versionName=0.6.16`），启动无 FATAL。界面效果待真机目视。
+
 ## [0.6.15] - 2026-12-24
 
 ### 样式（低风险批：顶栏问号、回车矢量、3 处 12sp、禁用态令牌）
