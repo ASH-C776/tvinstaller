@@ -1,5 +1,13 @@
 package com.tvinstaller.ui.apps
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -49,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +83,15 @@ private enum class AppTab(val label: String) {
     RUNNING("运行中"),
     FAVORITES("收藏"),
 }
+
+/**
+ * 列表视口高度：两个 Tab **共用同一个固定高度**，切换时不重算、不闪变。
+ * 空态提示也画在这个视口里（居中），所以「有列表 / 没列表」弹层高度都一样。
+ */
+private val ListViewport = 380.dp
+
+/** 切换动画时长：横向滑动 + 淡入淡出，两个方向等长 */
+private const val TabSwitchMillis = 230
 
 /**
  * 应用弹层：上「运行中」、上「收藏」，默认停在「运行中」。
@@ -123,6 +142,8 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
     var statsFetching by remember { mutableStateOf(false) }
     // 运行中列表的滚动位置：每次刷新完成回到顶部
     val runningListState = rememberLazyListState()
+    // 收藏列表的滚动位置：切走再切回来不跳（状态挂在弹层上，不随页面销毁）
+    val favoritesListState = rememberLazyListState()
 
     // 读一次资源占用：失败保留上一次的值，不弹错误（纯粹是辅助信息）
     fun loadStats() {
@@ -339,102 +360,125 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
 
             Spacer(Modifier.height(Spacing.Md))
 
-            if (adbState != AdbState.Connected) {
-                HintText("未连接电视")
-            } else {
-                when (tab) {
-                    AppTab.RUNNING -> {
-                        when {
-                            // 缓存为空且正在读：只有在「第一次打开且没预加载到」时才会看到这句
-                            snapshot == null && refreshing -> HintText("正在读取电视上的应用…")
-                            snapshot == null -> HintText("电视上没有正在运行的第三方应用")
-                            visibleRunning.isEmpty() -> HintText("当前没有可显示的应用")
-                            else -> LazyColumn(
-                                // 列表自己滚，弹层高度不再随条目数长到顶
-                                state = runningListState,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 380.dp),
-                                verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
-                            ) {
-                                items(visibleRunning, key = { it.packageName }) { app ->
-                                    RunningAppRow(
-                                        app = app,
-                                        // 内置对照表只补名字：查不到就是 null，行里继续显示包名
-                                        title = labelOf(app.packageName),
-                                        note = notes[app.packageName],
-                                        busy = busyPackage == app.packageName,
-                                        onLongPress = { acting = app.packageName },
-                                        onStop = {
-                                            scope.launch {
-                                                busyPackage = app.packageName
-                                                val ok = AppGraph.running.stop(app.packageName)
-                                                busyPackage = null
-                                                tipOk = ok
-                                                val shown = labelOf(app.packageName)
-                                                tip = if (ok) "已关闭 $shown" else "关闭失败：$shown"
-                                            }
-                                        },
-                                    )
+            // 固定视口：两个 Tab 共用同一个高度，空态也画在里面，切换/清空列表时弹层高度都不动
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(ListViewport),
+            ) {
+                if (adbState != AdbState.Connected) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        HintText("未连接电视")
+                    }
+                } else {
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = {
+                            // 往右翻（运行中 → 收藏）新页从右侧进、旧页往左退；往左翻反过来
+                            val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                            (
+                                slideInHorizontally(tween(TabSwitchMillis)) { w -> dir * w } +
+                                    fadeIn(tween(TabSwitchMillis))
+                                ) togetherWith (
+                                slideOutHorizontally(tween(TabSwitchMillis)) { w -> -dir * w } +
+                                    fadeOut(tween(TabSwitchMillis))
+                                )
+                        },
+                        label = "appTab",
+                        modifier = Modifier.fillMaxSize(),
+                    ) { current ->
+                        when (current) {
+                            AppTab.RUNNING -> {
+                                when {
+                                    // 缓存为空且正在读：只有在「第一次打开且没预加载到」时才会看到这句
+                                    snapshot == null && refreshing -> CenterHint("正在读取电视上的应用…")
+                                    snapshot == null -> CenterHint("电视上没有正在运行的第三方应用")
+                                    visibleRunning.isEmpty() -> CenterHint("当前没有可显示的应用")
+                                    else -> LazyColumn(
+                                        // 列表自己滚；高度由外层固定视口给，不再随条目数变
+                                        state = runningListState,
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                                    ) {
+                                        items(visibleRunning, key = { it.packageName }) { app ->
+                                            RunningAppRow(
+                                                app = app,
+                                                // 内置对照表只补名字：查不到就是 null，行里继续显示包名
+                                                title = labelOf(app.packageName),
+                                                note = notes[app.packageName],
+                                                busy = busyPackage == app.packageName,
+                                                onLongPress = { acting = app.packageName },
+                                                onStop = {
+                                                    scope.launch {
+                                                        busyPackage = app.packageName
+                                                        val ok = AppGraph.running.stop(app.packageName)
+                                                        busyPackage = null
+                                                        tipOk = ok
+                                                        val shown = labelOf(app.packageName)
+                                                        tip = if (ok) "已关闭 $shown" else "关闭失败：$shown"
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
 
-                    AppTab.FAVORITES -> {
-                        if (visibleFavorites.isEmpty()) {
-                            HintText("还没有收藏 · 长按运行中的应用即可加入")
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 380.dp),
-                                verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
-                            ) {
-                                // 按显示名排序，改完备注顺序也跟着对
-                                val list = visibleFavorites.sortedBy { labelOf(it) }
-                                // 快照一次，避免在 when 里对委托属性做智能转换
-                                val knownInstalled = installed
-                                items(list, key = { it }) { pkg ->
-                                    FavoriteAppRow(
-                                        title = labelOf(pkg),
-                                        packageName = pkg,
-                                        note = notes[pkg],
-                                        state = when {
-                                            pkg in runningSet -> FavoriteState.RUNNING
-                                            knownInstalled != null && pkg !in knownInstalled -> FavoriteState.UNAVAILABLE
-                                            else -> FavoriteState.STOPPED
-                                        },
-                                        busy = launching == pkg,
-                                        onLongPress = { acting = pkg },
-                                        onLaunch = {
-                                            // 连点合并：一路启动没走完就不再发第二条命令
-                                            if (launching == null) {
-                                                scope.launch {
-                                                    launching = pkg
-                                                    val ok = AppGraph.adb.withConnection {
-                                                        RunningApps.launch(it, pkg)
-                                                    } == true
-                                                    launching = null
-                                                    if (ok) {
-                                                        tipOk = true
-                                                        tip = "已启动 ${labelOf(pkg)}"
-                                                        // 启动成功就切到「运行中」：它已经是前台，
-                                                        // 刷新回来后按既有规则排到最顶，回顶交给快照监听
-                                                        tab = AppTab.RUNNING
-                                                        AppGraph.running.refresh()
-                                                        // 电视切前台要几百毫秒才反映到 dumpsys：
-                                                        // 再补抓一次，别让列表停在「还没起来」的旧结果上
-                                                        delay(700)
-                                                        AppGraph.running.refresh()
-                                                    } else {
-                                                        tipOk = false
-                                                        tip = "启动失败：${labelOf(pkg)}"
+                            AppTab.FAVORITES -> {
+                                if (visibleFavorites.isEmpty()) {
+                                    CenterHint("还没有收藏 · 长按运行中的应用即可加入")
+                                } else {
+                                    LazyColumn(
+                                        state = favoritesListState,
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                                    ) {
+                                        // 按显示名排序，改完备注顺序也跟着对
+                                        val list = visibleFavorites.sortedBy { labelOf(it) }
+                                        // 快照一次，避免在 when 里对委托属性做智能转换
+                                        val knownInstalled = installed
+                                        items(list, key = { it }) { pkg ->
+                                            FavoriteAppRow(
+                                                title = labelOf(pkg),
+                                                packageName = pkg,
+                                                note = notes[pkg],
+                                                state = when {
+                                                    pkg in runningSet -> FavoriteState.RUNNING
+                                                    knownInstalled != null && pkg !in knownInstalled -> FavoriteState.UNAVAILABLE
+                                                    else -> FavoriteState.STOPPED
+                                                },
+                                                busy = launching == pkg,
+                                                onLongPress = { acting = pkg },
+                                                onLaunch = {
+                                                    // 连点合并：一路启动没走完就不再发第二条命令
+                                                    if (launching == null) {
+                                                        scope.launch {
+                                                            launching = pkg
+                                                            val ok = AppGraph.adb.withConnection {
+                                                                RunningApps.launch(it, pkg)
+                                                            } == true
+                                                            launching = null
+                                                            if (ok) {
+                                                                tipOk = true
+                                                                tip = "已启动 ${labelOf(pkg)}"
+                                                                // 启动成功就切到「运行中」：它已经是前台，
+                                                                // 刷新回来后按既有规则排到最顶，回顶交给快照监听
+                                                                tab = AppTab.RUNNING
+                                                                AppGraph.running.refresh()
+                                                                // 电视切前台要几百毫秒才反映到 dumpsys：
+                                                                // 再补抓一次，别让列表停在「还没起来」的旧结果上
+                                                                delay(700)
+                                                                AppGraph.running.refresh()
+                                                            } else {
+                                                                tipOk = false
+                                                                tip = "启动失败：${labelOf(pkg)}"
+                                                            }
+                                                        }
                                                     }
-                                                }
-                                            }
-                                        },
-                                    )
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -530,30 +574,38 @@ private fun TabRow(
             if (index > 0) Spacer(Modifier.width(Spacing.Sm))
             val isSelected = value == selected
             val shape = RoundedCornerShape(10.dp)
+            // 选中态用颜色过渡，不瞬切：底色 / 文字色 / 描边一起走同一时长
+            val bg by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                animationSpec = tween(TabSwitchMillis),
+                label = "tabBg",
+            )
+            val fg by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                animationSpec = tween(TabSwitchMillis),
+                label = "tabFg",
+            )
+            val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+            val strokeColor by animateColorAsState(
+                targetValue = if (isSelected) Color.Transparent else onSurfaceVariant.copy(alpha = 0.22f),
+                animationSpec = tween(TabSwitchMillis),
+                label = "tabStroke",
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(44.dp)
                     .clip(shape)
-                    .background(
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        shape = shape,
-                    )
-                    .then(
-                        if (isSelected) {
-                            Modifier
-                        } else {
-                            Modifier.border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
-                                shape = shape,
-                            )
-                        },
-                    )
+                    .background(color = bg, shape = shape)
+                    .border(width = 1.dp, color = strokeColor, shape = shape)
                     .clickable { onSelect(value) },
                 contentAlignment = Alignment.Center,
             ) {
@@ -561,11 +613,7 @@ private fun TabRow(
                     text = value.label,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = fg,
                     maxLines = 1,
                 )
             }
@@ -769,6 +817,14 @@ private fun HintText(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = Spacing.Sm),
     )
+}
+
+/** 固定视口里的空态/加载态：在列表区正中间，和列表共用同一块高度 */
+@Composable
+private fun CenterHint(text: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        HintText(text)
+    }
 }
 
 /**
