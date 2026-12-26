@@ -44,17 +44,25 @@ object ImePack {
 
     /**
      * 把输入法 id 翻成提示文案里能看的名字。
-     * 只为「电视现在用的是「XX」」这一句话服务，认不出来就统称「其他输入法」，不去猜。
+     *
+     * 这里是「id 前缀 → 友好名」的本地映射表，名字本身是写死的，但**用哪个名字取决于
+     * 电视实时报上来的 id**，不存在固定显示某一家的可能。
+     * 表里没有的输入法一律降级成组件里的包名（`com.foo.ime`），不编造名字。
      */
-    fun labelOf(id: String): String = when {
-        id.isBlank() -> "其他输入法"
-        id.startsWith(PKG) -> "卡喵输入法"
-        id.startsWith("com.sogou") -> "搜狗输入法"
-        id.startsWith("com.baidu") -> "百度输入法"
-        id.startsWith("com.iflytek") -> "讯飞输入法"
-        id.startsWith("com.sohu") -> "搜狗输入法"
-        id.startsWith("com.google") -> "Google 输入法"
-        else -> "其他输入法"
+    fun labelOf(id: String): String {
+        val clean = id.trim()
+        if (clean.isBlank()) return "其他输入法"
+        val table = listOf(
+            PKG to "卡喵输入法",
+            "com.sogou" to "搜狗输入法",
+            "com.sohu" to "搜狗输入法",
+            "com.baidu" to "百度输入法",
+            "com.iflytek" to "讯飞输入法",
+            "com.google" to "Google 输入法",
+        )
+        table.firstOrNull { (prefix, _) -> clean.startsWith(prefix) }?.let { return it.second }
+        // 认不出友好名：给真实包名（id 形如 包名/服务类名），比「其他输入法」有用且不虚构
+        return clean.substringBefore('/').ifBlank { clean }
     }
 
     /** 只把默认输入法切成卡喵（已安装时用），不重装、不推包。

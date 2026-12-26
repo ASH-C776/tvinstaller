@@ -287,13 +287,20 @@ fun RemoteScreen(
     var imeProbing by remember { mutableStateOf(false) }
     val imeFieldMissing by AppGraph.ime.fieldMissing.collectAsState()
 
-    // ADB 会话变了就作废缓存（换了电视、断了又连上，结论都得重查）
+    // ADB 会话变了就作废缓存（换了电视、断了又连上，结论都得重查）。
+    // 连上以后每 5s 复查一次：用户可能拿电视遥控把输入法切走，不复查就会一直显示旧名字。
     LaunchedEffect(adbState, imeIp) {
         imePresence = null
-        if (adbState == AdbState.Connected && imeIp != null && !imeProbing) {
-            imeProbing = true
-            imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
-            imeProbing = false
+        if (adbState != AdbState.Connected || imeIp == null) return@LaunchedEffect
+        while (isActive) {
+            if (!imeProbing && !imeChecking) {
+                imeProbing = true
+                val fresh = runCatching { AppGraph.adb.withConnection { ImePack.probe(it) } }.getOrNull()
+                imeProbing = false
+                // 只接受查得到的结果：ADB 抽一次风不该把已有结论刷成「读不到」
+                if (fresh != null) imePresence = fresh
+            }
+            delay(5000)
         }
     }
 
