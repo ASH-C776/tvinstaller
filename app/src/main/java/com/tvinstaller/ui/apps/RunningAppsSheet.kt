@@ -1,19 +1,16 @@
 package com.tvinstaller.ui.apps
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -33,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,10 +59,8 @@ import com.tvinstaller.adb.RunningApp
 import com.tvinstaller.adb.RunningApps
 import com.tvinstaller.data.TvAppNames
 import com.tvinstaller.ui.components.AppSheet
-import com.tvinstaller.ui.theme.Corner
 import com.tvinstaller.ui.theme.Radius
 import com.tvinstaller.ui.theme.Spacing
-import com.tvinstaller.ui.theme.scrimColor
 import com.tvinstaller.ui.theme.statusPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -488,20 +484,24 @@ private fun TabRow(
 }
 
 /**
- * 长按后的操作菜单：应用内浮层，不走 M3 `AlertDialog`。
+ * 长按后的操作菜单：**原生 M3 `AlertDialog`**，不手搓浮层、不手搓卡片。
  *
- * 为什么换掉 `AlertDialog`：它的容器色取 `surfaceContainer*`，而本项目 colorScheme 里没有这几个
- * 角色（见 `ui/theme/Theme.kt`），落到 M3 基线调色板就是一个近白/带紫的卡片，压在莫兰迪底色上很突兀；
- * 底部弹层 [AppSheet] 用的是 `background`，这里跟着用同一个底色才对得上。
+ * 之前两次翻车的根因不在 AlertDialog 本身，而在主题缺角色：`ColorScheme` 里没定义
+ * `surfaceContainer*`，M3 的 AlertDialog 取容器色 `surfaceContainerHigh` 时只能回落到基线调色板
+ * （近白、带紫），压在莫兰迪底上就很突兀。现在 `ui/theme/Theme.kt` 已把
+ * `surfaceContainerHigh` 等一串角色映射到既有面板色 `LightSurfacePanel #FDFCFA` / `DarkSurfacePanel #2E333C`，
+ * 于是原生弹窗自己就是莫兰迪暖白/墨玉，不需要任何自定义底色。
  *
- * 视觉全部取自现有令牌：
- * - 遮罩 [scrimColor]（与 AppSheet、选择电视浮层同一个 0.30）；
- * - 卡片底色 `colorScheme.background`（浅色 #F6F4F0 / 深色 #20242B）；
- * - 卡片圆角 [Corner.Lg]（与卡片、列表行同档），1dp 描边 `onSurfaceVariant` 12%；
- * - 动作项 46dp 行高 + [Corner.Md] 圆角点击态（菜单项圆角档）；
- * - 标题 titleMedium / 包名 bodySmall、动作 bodyLarge、取消 bodyMedium + 次要文字色。
+ * 布局也交回框架：
+ * - 水平居中、最大宽度、圆角 28dp、遮罩（M3 默认 scrim）、点外部关闭、返回键关闭 全部是 AlertDialog 自带行为；
+ * - 标题塞进 `text` 槽（M3 的 title→text 之间固定 32dp 间距，放 title 槽反而制造大留白），
+ *   于是「显示名 + 包名」紧贴第一根分隔线；
+ * - 动作行 48dp 起、左右不额外加内边距（沿用 AlertDialog 的 24dp 内容内边距，与标题左边缘严格对齐，
+ *   不再有左侧空一块）；
+ * - 行间用 `HorizontalDivider` + `onSurfaceVariant` 低透明度，比留白更清楚地划分；
+ * - 没有「取消」按钮：`confirmButton = {}` 留空，靠点空白/返回键关闭。
  *
- * 没有说明文案、没有脚注、没有确认按钮区的大留白：「取消」靠右下、只用次要色，不抢视线。
+ * 没有说明文案、没有脚注。
  */
 @Composable
 private fun AppActionMenu(
@@ -510,38 +510,15 @@ private fun AppActionMenu(
     actions: List<SheetAction>,
     onDismiss: () -> Unit,
 ) {
-    // 浮层开着时，返回键先关浮层，不要直接收掉整个弹层
-    BackHandler { onDismiss() }
+    // 行间与标题下的分隔线：同一个 onSurfaceVariant，只差透明度
+    val dividerColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
 
-    val shape = RoundedCornerShape(Corner.Lg)
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 遮罩：点空白处关闭
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(scrimColor())
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-        )
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 48.dp)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.background)
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
-                    shape = shape,
-                )
-                .padding(top = Spacing.Md, bottom = Spacing.Xs),
-        ) {
-            // 标题两行：显示名（大）+ 包名（小），和列表行同一套层级
-            Column(modifier = Modifier.padding(horizontal = Spacing.Lg)) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = null,
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // 标题区：显示名（大字）+ 原始包名（小字），两行零间距
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
@@ -558,29 +535,21 @@ private fun AppActionMenu(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
 
-            Spacer(Modifier.height(Spacing.Sm))
+                Spacer(Modifier.height(Spacing.Md))
+                HorizontalDivider(thickness = 1.dp, color = dividerColor)
 
-            // 一刀细分隔，代替原来那块大留白
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.Lg)
-                    .height(1.dp)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f)),
-            )
-
-            // 动作项：紧凑单列，点完由调用方在 onClick 里关菜单
-            Column(modifier = Modifier.padding(horizontal = Spacing.Xs, vertical = Spacing.Xs)) {
-                actions.forEach { action ->
+                // 动作项：等距 48dp 行高 + 行间分隔线，点完由调用方在 onClick 里关菜单
+                actions.forEachIndexed { index, action ->
+                    if (index > 0) {
+                        HorizontalDivider(thickness = 1.dp, color = dividerColor)
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp)
-                            .clip(RoundedCornerShape(Corner.Md))
+                            .heightIn(min = 48.dp)
                             .clickable(onClick = action.onClick)
-                            .padding(horizontal = Spacing.Md),
+                            .padding(vertical = Spacing.Md),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
@@ -591,26 +560,10 @@ private fun AppActionMenu(
                     }
                 }
             }
-
-            // 取消：右下、次要文字色，不做主色按钮
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = Spacing.Sm, bottom = Spacing.Xs),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                Text(
-                    text = "取消",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(Corner.Md))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = Spacing.Md, vertical = Spacing.Sm),
-                )
-            }
-        }
-    }
+        },
+        // 不设取消按钮：点弹窗外或按返回键关闭（AlertDialog 原生行为）
+        confirmButton = {},
+    )
 }
 
 /** 已忽略名单：逐条给「恢复」，恢复后立刻回到列表（前台状态照旧由电视侧判定） */

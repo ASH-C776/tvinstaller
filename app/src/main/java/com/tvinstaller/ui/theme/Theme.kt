@@ -41,6 +41,16 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = LightOnSurfaceVariant,
     error = LightError,
     onError = Color.White,
+    // surfaceContainer* 系列：M3 的 AlertDialog / Menu / Sheet 等「容器类」组件都按这几个角色取底色，
+    // 之前没定义，组件就回落到 M3 基线调色板的近白/带紫值，压在莫兰迪底上很突兀。
+    // 这里全部映射到既有面板色（LightSurfacePanel 暖白 #FDFCFA，不是纯白 #FFFFFF）+ 变体色。
+    surfaceBright = LightSurfacePanel,
+    surfaceDim = LightBackground,
+    surfaceContainerLowest = LightBackground,
+    surfaceContainerLow = LightSurfacePanel,
+    surfaceContainer = LightSurfacePanel,
+    surfaceContainerHigh = LightSurfacePanel,
+    surfaceContainerHighest = LightSurfaceVariant,
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -60,6 +70,14 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = DarkOnSurfaceVariant,
     error = DarkError,
     onError = Color(0xFF20242B),
+    // 同浅色：容器类组件取这些角色，深色下用墨玉面板色，不用 M3 基线的偏紫值
+    surfaceBright = DarkSurfacePanel,
+    surfaceDim = DarkBackground,
+    surfaceContainerLowest = DarkBackground,
+    surfaceContainerLow = DarkSurfacePanel,
+    surfaceContainer = DarkSurfacePanel,
+    surfaceContainerHigh = DarkSurfacePanel,
+    surfaceContainerHighest = DarkSurfaceVariant,
 )
 
 /**

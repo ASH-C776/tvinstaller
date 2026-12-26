@@ -1,5 +1,24 @@
 # 更新日志
 
+## [0.6.22] - 2026-12-26
+
+### 长按菜单：回到原生 M3 AlertDialog
+
+- **根因修在主题层**：`Theme.kt` 的 colorScheme 补上 `surfaceContainerLowest/Low/Container/High/Highest` 与
+  `surfaceBright/Dim`，统一映射到既有面板色（浅 `#FDFCFA` 暖白 / 深 `#2E333C`），不新增色值
+  - M3 的 AlertDialog 容器色取 `surfaceContainerHigh`，之前没定义才回落到基线调色板的近白/带紫
+  - 副作用是好的：`AppNoteDialog`、`IgnoredAppsDialog`、更新弹窗等所有原生弹窗一起变成莫兰迪暖白/墨玉
+- **长按菜单改回原生 `AlertDialog`**（删掉上一版手搓的 `fillMaxSize` 浮层 + 自绘卡片 + 右下角「取消」）
+  - 居中、最大宽度、28dp 圆角、遮罩、点外部/返回键关闭，全部由 AlertDialog 原生行为负责
+  - 标题塞进 `text` 槽（避开 M3 title→text 的 32dp 固定间距），显示名 titleMedium + 包名 bodySmall 紧贴分隔线
+  - 动作行 48dp 起高、行间 `HorizontalDivider`（`onSurfaceVariant` 12%），左右沿用弹窗 24dp 内边距，
+    与标题左边缘严格对齐，不再出现「左侧空一块 / 整体偏左」
+  - 只留 3 个动态项；`confirmButton` 留空，没有「取消」按钮
+  - 点击高亮走原生 ripple（`clickable` + 主题 contentColor），不再自造点击态
+- 备注 / 收藏 / 忽略的持久化与行为未改
+
+编译通过（`BUILD SUCCESSFUL`），已装机到手机 192.168.31.145:5555。
+
 ## [0.6.21] - 2026-12-26
 
 ### 映射表：补入「应用管家」com.yunpan.appmanage
