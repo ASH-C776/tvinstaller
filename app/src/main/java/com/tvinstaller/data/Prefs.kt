@@ -228,6 +228,34 @@ class Prefs(context: Context) {
         sp.edit().putString(KEY_RECENT, arr.toString()).apply()
     }
 
+    /* ---------------- 运行中应用的自定义备注 ---------------- */
+
+    /**
+     * 包名 → 备注名。空备注不落库，读的时候也顺手滤掉空串，
+     * 这样调用方拿到的一定是「有内容」的映射。
+     */
+    fun getAppNotes(): Map<String, String> {
+        val raw = sp.getString(KEY_APP_NOTES, null) ?: return emptyMap()
+        return try {
+            val o = JSONObject(raw)
+            o.keys().asSequence()
+                .mapNotNull { k -> o.optString(k).trim().takeIf { it.isNotEmpty() }?.let { k to it } }
+                .toMap()
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    /** 写/改/清空某包的备注：传空或纯空白等于删除这条备注 */
+    fun setAppNote(packageName: String, note: String) {
+        val clean = note.trim()
+        val m = getAppNotes().toMutableMap()
+        if (clean.isEmpty()) m.remove(packageName) else m[packageName] = clean
+        val o = JSONObject()
+        m.forEach { (k, v) -> o.put(k, v) }
+        sp.edit().putString(KEY_APP_NOTES, o.toString()).apply()
+    }
+
     private fun save(list: List<IpEntry>) {
         val arr = JSONArray()
         list.forEach { e ->
@@ -251,6 +279,7 @@ private const val KEY_HAPTIC_V2 = "haptic_level_v2"
         private const val KEY_IME_TOKENS = "ime_tokens"
     private const val KEY_IME_TOKEN_LAST = "ime_token_last"
     private const val KEY_IME_TOKEN_LAST_IP = "ime_token_last_ip"
+        private const val KEY_APP_NOTES = "app_notes"
 
         // 已废弃的旧键位（仅用于一次性清理）
         private const val LEGACY_CACHED_APPS = "cached_apps"

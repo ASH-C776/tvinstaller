@@ -39,8 +39,8 @@ private val NavIconSize = 28.dp
 private val RunningFabSize = 52.dp
 private val RunningFabLift = 8.dp
 
-/** 圆钮里的图标：Material 24dp 栅格上的原生尺寸 */
-private val RunningFabIconSize = 24.dp
+/** 圆钮里的图标：与左右两枚图标同尺寸（[NavIconSize]），保证整条底栏图标视觉一致 */
+private val RunningFabIconSize = NavIconSize
 
 /**
  * 底部悬浮导航条：白色胶囊 + 投影，两枚图标等分整条、各自横纵居中，
