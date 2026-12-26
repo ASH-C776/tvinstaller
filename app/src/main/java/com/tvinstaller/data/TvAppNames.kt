@@ -123,12 +123,27 @@ object TvAppNames {
         "迅雷" to listOf("com.xunlei.downloadprovider"),
 
         // ---------- 工具 / 相册 ----------
-        "CX 文件管理器" to listOf("com.cxinventor.file.explorer"),
+        "CX文件管理器" to listOf("com.cxinventor.file.explorer"),
         "Clash Meta" to listOf("com.github.metacubex.clash.meta"),
         "创维麦克风" to listOf("com.skyworth.microphone"),
         "MT Photos" to listOf("com.mtmttech.tv"),
         "Aerial" to listOf("app.orchard.tv"),
         "BT" to listOf("com.chinasoul.bt"),
+
+        // ---------- 创维 / 酷开系统自带（2026-12-26 电视应用管理面板截图逐条核对） ----------
+        // 多为 uid=1000 的系统应用，不会进「运行中」第三方列表；
+        // 收进来是为了收藏启动 / 备注兜底时也能显示名字。
+        "荣耀隔空视界" to listOf("com.skyworth.desktopfusion"),
+        "应用圈" to listOf("com.tianci.appstore"),
+        "无线投屏" to listOf("com.sky.smartcast"),
+        "爱投屏" to listOf("com.tianci.de"),
+        "办公桌面" to listOf("com.skyworth.officehomepage"),
+        "设置" to listOf("com.skyworth.setting"),
+        "百变艺术屏" to listOf("com.coocaa.screensaver"),
+        "无线音响" to listOf("com.skyworth.btspeaker"),
+        "媒体播放器" to listOf("com.tianci.localmedia"),
+        "小福家" to listOf("com.coocaa.familychat.tv"),
+        "电视管家" to listOf("com.coocaa.tvmanager"),
 
         // ---------- 自家应用 ----------
         "卡喵媒体库" to listOf("com.kijeye.kamiao.media"),
