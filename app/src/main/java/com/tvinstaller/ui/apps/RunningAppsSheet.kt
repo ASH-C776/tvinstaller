@@ -1,16 +1,19 @@
 package com.tvinstaller.ui.apps
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -58,8 +61,10 @@ import com.tvinstaller.adb.RunningApp
 import com.tvinstaller.adb.RunningApps
 import com.tvinstaller.data.TvAppNames
 import com.tvinstaller.ui.components.AppSheet
+import com.tvinstaller.ui.theme.Corner
 import com.tvinstaller.ui.theme.Radius
 import com.tvinstaller.ui.theme.Spacing
+import com.tvinstaller.ui.theme.scrimColor
 import com.tvinstaller.ui.theme.statusPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -353,14 +358,14 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
         }
     }
 
-    // 长按整行 → 操作菜单（备注 / 忽略 / 收藏切换）
+    // 长按整行 → 操作菜单（备注 / 收藏切换 / 忽略）
     acting?.let { pkg ->
         val isFav = pkg in favorites
-        AppActionDialog(
+        AppActionMenu(
             title = labelOf(pkg),
             subtitle = pkg,
             actions = buildList {
-                add(SheetAction(if (!notes[pkg].isNullOrBlank()) "修改备注" else "添加备注") {
+                add(SheetAction(if (!notes[pkg].isNullOrBlank()) "编辑备注" else "添加备注") {
                     acting = null
                     editing = pkg
                 })
@@ -379,7 +384,6 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                     tip = "已忽略 ${labelOf(pkg)}"
                 })
             },
-            footnote = "忽略只是从列表里藏起来，不会卸载、也不会停掉它。",
             onDismiss = { acting = null },
         )
     }
@@ -483,25 +487,68 @@ private fun TabRow(
     }
 }
 
-/** 长按后的操作面板：动作条数不固定（运行中 3 条 / 收藏也是 3 条，未来可能增减） */
+/**
+ * 长按后的操作菜单：应用内浮层，不走 M3 `AlertDialog`。
+ *
+ * 为什么换掉 `AlertDialog`：它的容器色取 `surfaceContainer*`，而本项目 colorScheme 里没有这几个
+ * 角色（见 `ui/theme/Theme.kt`），落到 M3 基线调色板就是一个近白/带紫的卡片，压在莫兰迪底色上很突兀；
+ * 底部弹层 [AppSheet] 用的是 `background`，这里跟着用同一个底色才对得上。
+ *
+ * 视觉全部取自现有令牌：
+ * - 遮罩 [scrimColor]（与 AppSheet、选择电视浮层同一个 0.30）；
+ * - 卡片底色 `colorScheme.background`（浅色 #F6F4F0 / 深色 #20242B）；
+ * - 卡片圆角 [Corner.Lg]（与卡片、列表行同档），1dp 描边 `onSurfaceVariant` 12%；
+ * - 动作项 46dp 行高 + [Corner.Md] 圆角点击态（菜单项圆角档）；
+ * - 标题 titleMedium / 包名 bodySmall、动作 bodyLarge、取消 bodyMedium + 次要文字色。
+ *
+ * 没有说明文案、没有脚注、没有确认按钮区的大留白：「取消」靠右下、只用次要色，不抢视线。
+ */
 @Composable
-private fun AppActionDialog(
+private fun AppActionMenu(
     title: String,
     subtitle: String,
     actions: List<SheetAction>,
-    footnote: String? = null,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
+    // 浮层开着时，返回键先关浮层，不要直接收掉整个弹层
+    BackHandler { onDismiss() }
+
+    val shape = RoundedCornerShape(Corner.Lg)
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 遮罩：点空白处关闭
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scrimColor())
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = 48.dp)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.background)
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
+                    shape = shape,
+                )
+                .padding(top = Spacing.Md, bottom = Spacing.Xs),
+        ) {
+            // 标题两行：显示名（大）+ 包名（小），和列表行同一套层级
+            Column(modifier = Modifier.padding(horizontal = Spacing.Lg)) {
                 Text(
                     text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // 标题可能是备注名或对照表名字，副行永远给包名，避免「不知道点的是哪个包」
                 if (title != subtitle) {
                     Text(
                         text = subtitle,
@@ -512,37 +559,58 @@ private fun AppActionDialog(
                     )
                 }
             }
-        },
-        text = {
-            Column {
+
+            Spacer(Modifier.height(Spacing.Sm))
+
+            // 一刀细分隔，代替原来那块大留白
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.Lg)
+                    .height(1.dp)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f)),
+            )
+
+            // 动作项：紧凑单列，点完由调用方在 onClick 里关菜单
+            Column(modifier = Modifier.padding(horizontal = Spacing.Xs, vertical = Spacing.Xs)) {
                 actions.forEach { action ->
-                    TextButton(
-                        onClick = action.onClick,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(Corner.Md))
+                            .clickable(onClick = action.onClick)
+                            .padding(horizontal = Spacing.Md),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
                             text = action.label,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
-                if (footnote != null) {
-                    Text(
-                        text = footnote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-                    )
-                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+
+            // 取消：右下、次要文字色，不做主色按钮
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = Spacing.Sm, bottom = Spacing.Xs),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Text(
+                    text = "取消",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(Corner.Md))
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = Spacing.Md, vertical = Spacing.Sm),
+                )
+            }
+        }
+    }
 }
 
 /** 已忽略名单：逐条给「恢复」，恢复后立刻回到列表（前台状态照旧由电视侧判定） */
