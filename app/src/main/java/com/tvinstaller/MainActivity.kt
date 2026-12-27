@@ -3,6 +3,7 @@ package com.tvinstaller
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -29,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import com.tvinstaller.adb.AdbState
+import com.tvinstaller.mirror.MirrorGate
 import com.tvinstaller.ui.apps.RunningAppsSheet
 import com.tvinstaller.ui.components.BottomNavBar
 import com.tvinstaller.ui.components.BottomNavBarHeight
@@ -102,6 +105,17 @@ class MainActivity : ComponentActivity() {
                 // 画面浮层：用普通 remember，重建后不恢复「弹窗开着但会话没了」的状态
                 var mirrorOpen by remember { mutableStateOf(false) }
                 val updateState by AppGraph.update.uiState.collectAsState()
+                // 画面能力判定：连上设备后判一次，不支持就把「画面」入口置灰（不拉流、不起 server）
+                val adbState by AppGraph.adb.state.collectAsState()
+                val adbIp by AppGraph.adb.currentIp.collectAsState()
+                val mirrorSupported by MirrorGate.supported.collectAsState()
+                LaunchedEffect(adbState, adbIp) {
+                    if (adbState == AdbState.Connected) {
+                        MirrorGate.refresh(AppGraph.adb.peekConnection(), adbIp.orEmpty())
+                    } else {
+                        MirrorGate.resetSupport()
+                    }
+                }
 
                 // 上报当前页面，供自动更新判断“回到主页面再弹窗”
                 LaunchedEffect(screen) { AppGraph.update.setCurrentScreen(screen.name) }
@@ -146,7 +160,19 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onOpenRunningApps = { sheet = SheetName.RUNNING },
-                            onOpenMirror = { mirrorOpen = true },
+                            onOpenMirror = {
+                                // 不支持的设备只给一句轻提示：不弹窗、不推 jar、不起 server
+                                if (mirrorSupported == false) {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "该电视不支持画面预览",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                } else {
+                                    mirrorOpen = true
+                                }
+                            },
+                            mirrorEnabled = mirrorSupported != false,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()

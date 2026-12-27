@@ -1,5 +1,29 @@
 # 更新日志
 
+## [0.6.36] - 2026-12-27
+
+### 画面弹窗改成「贴顶 16:9 + 画面内关闭钮」，不支持设备底栏入口置灰
+
+弹窗形态：
+- 去掉标题行（原「电视画面」标题 + 右上 × 那一行整条删掉），卡片直接就是画面
+- 卡片由居中改成贴顶：`Alignment.TopCenter` + `statusBarsPadding()` + `Spacing.Xl` 上留白
+- 卡片圆角改用 `Corner.Sheet`（28dp，弹层圆角令牌），画面 TextureView 的 outline
+  半径同步取 `Corner.Sheet`，父级 clip 与 outline 同值 → 四角不会漏直角
+- 关闭 × 压在画面右上角：原生 `Icons.Filled.Close`，36dp 热区，
+  底色 `colorScheme.surface` 86% 不透明度圆钮，tint 走 `onSurface`，不再单占一行
+- 加载态只剩一个 26dp 进度圈、失败态只剩一句文案，都压在画面区里，不新增行高
+
+入口置灰：
+- `MirrorGate` 新增 `supported: StateFlow<Boolean?>`（null = 未测），连上设备后判一次；
+  断连/换 IP 清空，不沿用上一台结论
+- `BottomNavBar` 新增 `mirrorEnabled`：「画面」图标 tint 用 `Alpha.Disabled`(0.38) 降透，
+  与左右图标同尺寸同热区；点击只弹一句「该电视不支持画面预览」，不弹窗、不推 jar、不起 server
+- 防重启闸门原样保留（`MirrorGate.verdict` 在推 jar 之前再判一次，兜断连重连那几秒空档）
+
+MuMu 验证：闸门放行 → 首帧 0.4s；dump 里只剩 `关闭画面` 一个节点（标题文字已无），
+按钮落在画面右上角 y≈108~151；点 × 后底栏恢复、无 scrcpy 残留。
+
+
 ## [0.6.35] - 2026-12-27
 
 ### 画面预览加安全闸门（创维电视点一次就把电视搞重启）

@@ -2,6 +2,9 @@ package com.tvinstaller.mirror
 
 import android.util.Log
 import dadb.Dadb
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 拉流前的安全闸门。
@@ -37,6 +40,26 @@ object MirrorGate {
 
     /** 本进程内已经失败过的目标（ip:port），重启 App 后清空 */
     private val failedTargets = mutableSetOf<String>()
+
+    /**
+     * 当前设备能不能看画面：null = 还没测（连接中/刚换设备），true = 支持，false = 不支持。
+     *
+     * 底栏「画面」入口按它置灰 —— 判定在连上设备后由 [refresh] 写一次，不轮询。
+     */
+    private val _supported = MutableStateFlow<Boolean?>(null)
+    val supported: StateFlow<Boolean?> = _supported.asStateFlow()
+
+    /** 连上设备后判一次；dadb 拿不到就保持原状态，不把入口错误地变灰 */
+    suspend fun refresh(dadb: Dadb?, target: String) {
+        if (dadb == null) return
+        val reason = verdict(dadb, target)
+        _supported.value = reason == null
+    }
+
+    /** 离开「已连接」时清空：换设备、断连都不该沿用上一台的结论 */
+    fun resetSupport() {
+        _supported.value = null
+    }
 
     fun markFailed(target: String) {
         synchronized(failedTargets) { failedTargets.add(target) }

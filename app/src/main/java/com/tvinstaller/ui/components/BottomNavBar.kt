@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.tvinstaller.R
+import com.tvinstaller.ui.theme.Alpha
 
 /** 底部悬浮导航的两项：一项弹窗（安装）、一项全屏页（设置） */
 enum class NavItem {
@@ -46,6 +47,7 @@ fun BottomNavBar(
     onOpenRunningApps: () -> Unit,
     onOpenMirror: () -> Unit,
     modifier: Modifier = Modifier,
+    mirrorEnabled: Boolean = true,
 ) {
     Surface(
         modifier = modifier
@@ -75,12 +77,14 @@ fun BottomNavBar(
                     modifier = Modifier.size(NavIconSize),
                 )
             }
-            // 看画面：同样的壳，同样的 tint，只换矢量
+            // 看画面：同样的壳，同样的 tint，只换矢量；
+            // 设备不支持时（MirrorGate 判 false）按禁用态降透明度，点击只轻提示、不拉流
             NavItemBox(modifier = Modifier.weight(1f), onClick = onOpenMirror) {
                 Icon(
                     painter = painterResource(R.drawable.ic_nav_mirror),
                     contentDescription = "电视画面",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        .copy(alpha = if (mirrorEnabled) 1f else Alpha.Disabled),
                     modifier = Modifier.size(NavIconSize),
                 )
             }
