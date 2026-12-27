@@ -135,7 +135,8 @@ fun ConnectionStatusBar(
             .clip(RoundedCornerShape(Corner.Md))
             .background(color = bg, shape = RoundedCornerShape(Corner.Md))
             .then(if (rowClick != null) Modifier.clickable { rowClick.invoke() } else Modifier)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            // 竖向内边距 10 → 7：整条从 40dp 收薄到 34dp，比标题行（34dp）齐平，不再显得那么厚
+            .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

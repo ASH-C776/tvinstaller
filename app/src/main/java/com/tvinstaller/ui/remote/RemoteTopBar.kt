@@ -66,7 +66,11 @@ internal fun RemoteTopBar(
             Spacer(Modifier.weight(1f))
             HelpIcon(onClick = onHelp)
         }
-        Spacer(Modifier.height(8.dp))
+        // 标题行 → 状态条：8dp 太贴顶，放到 14dp。
+        // 状态条同时从 40dp 收薄到 34dp（ConnectionStatusBar 竖向内边距 7dp），
+        // 一加一减正好抵平：顶栏总高仍是 2 + 34 + 14 + 34 = 84dp，
+        // 于是下方的四区线距（edgeGap）和输入条的居中位置都不用重新算，遥控区一行不动。
+        Spacer(Modifier.height(14.dp))
         ConnectionStatusBar(
             state = adbState,
             ip = adbIp,
