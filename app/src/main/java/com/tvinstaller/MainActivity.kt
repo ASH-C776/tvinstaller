@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,7 +33,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.mirror.MirrorGate
+import com.tvinstaller.mirror.MirrorSupport
 import com.tvinstaller.ui.apps.RunningAppsSheet
+import kotlinx.coroutines.launch
 import com.tvinstaller.ui.components.BottomNavBar
 import com.tvinstaller.ui.components.BottomNavBarHeight
 import com.tvinstaller.ui.components.NavItem
@@ -109,6 +112,7 @@ class MainActivity : ComponentActivity() {
                 val adbState by AppGraph.adb.state.collectAsState()
                 val adbIp by AppGraph.adb.currentIp.collectAsState()
                 val mirrorSupported by MirrorGate.supported.collectAsState()
+                val mirrorScope = rememberCoroutineScope()
                 LaunchedEffect(adbState, adbIp) {
                     if (adbState == AdbState.Connected) {
                         MirrorGate.refresh(AppGraph.adb.peekConnection(), adbIp.orEmpty())
@@ -161,18 +165,34 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenRunningApps = { sheet = SheetName.RUNNING },
                             onOpenMirror = {
-                                // 不支持的设备只给一句轻提示：不弹窗、不推 jar、不起 server
-                                if (mirrorSupported == false) {
-                                    Toast.makeText(
-                                        this@MainActivity,
-                                        "该电视不支持画面预览",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                } else {
-                                    mirrorOpen = true
+                                // 只有「明确判过、可以用」才开弹窗。
+                                // null / Unknown / No 一律不开：不推 jar、不起 server、不请求虚拟显示。
+                                when (val s = mirrorSupported) {
+                                    is MirrorSupport.Yes -> mirrorOpen = true
+                                    else -> mirrorScope.launch {
+                                        // 还没判出来就现场判一次，判完再决定，绝不默认放行
+                                        val fresh = MirrorGate.refresh(
+                                            AppGraph.adb.peekConnection(),
+                                            adbIp.orEmpty(),
+                                        )
+                                        if (fresh is MirrorSupport.Yes) {
+                                            mirrorOpen = true
+                                        } else {
+                                            val tip = when {
+                                                s is MirrorSupport.No -> s.reason
+                                                fresh is MirrorSupport.No -> fresh.reason
+                                                else -> "这台设备不支持画面预览"
+                                            }
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                tip,
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    }
                                 }
                             },
-                            mirrorEnabled = mirrorSupported != false,
+                            mirrorEnabled = mirrorSupported is MirrorSupport.Yes,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()

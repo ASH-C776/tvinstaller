@@ -1,5 +1,35 @@
 # 更新日志
 
+## [0.6.37] - 2026-12-27
+
+### 修 0.6.36 的致命漏洞：闸门其实一次都没读到属性，电视又被崩了一次
+
+现象：0.6.36 装上手机连创维 8R710_A7EP，点「画面」电视再次重启（23:04:03 又一次
+screenrecord 服务 SIGSEGV → surfaceflinger abort → SYSTEM_RESTART）。
+
+真凶：`dadb.shell()` 是**阻塞调用**，而闸门是在 `LaunchedEffect`（Main 调度器）里调的。
+主线程上这次调用直接抛异常，被 `runCatching{}.getOrNull()` 吞掉得到 null，
+再撞上 0.6.36 的「读不到属性就放行」——于是闸门在**所有设备上都是空转**，
+MuMu 能看画面纯粹是走了那条放行分支。日志证据（0.6.36，MuMu）：
+`gate: prop ro.product.cpu.abilist unreadable` ×4，四行同一毫秒返回。
+
+修法：
+- `MirrorGate.prop()` 改为 `withContext(Dispatchers.IO)` 里读，并把异常、空输出、
+  `allOutput` 全打进日志（`gate: getprop … empty, exit=…`），下次再有类似问题能一眼看到
+- 判定改成 **fail-closed**：`abi` 读不到 → `No("读不到设备信息，先不试画面")`；
+  只有 `MirrorSupport.Yes` 才允许推 jar / 起 server
+- 引入 `MirrorSupport`（Yes / No / Unknown）与 `MirrorGate.supported`：
+  Unknown 等于不能用，不再有「null 当放行」
+- 底栏点击硬校验：`Yes` 才开弹窗；其余状态现场再判一次，仍不是 Yes 就只弹一句提示
+- 机型判定从精确匹配改成前缀匹配（`8R710`），品牌同时认 `skyworth` / `创维`
+
+MuMu 回归（0.6.37）：闸门日志 `abi=x86_64,arm64-v8a,x86 model=23117RK66C brand=redmi`
+→ Yes → 首帧 0.4s；点 × 关闭后无 scrcpy 残留。
+
+电视侧新结论（按代码静态推导，不再触发）：`abi` 读到就是 `armeabi-v7a,armeabi`（无 64 位）
+→ `No`；读不到 → 也 `No`。两条路都不会推 jar、不会起 server。
+
+
 ## [0.6.36] - 2026-12-27
 
 ### 画面弹窗改成「贴顶 16:9 + 画面内关闭钮」，不支持设备底栏入口置灰

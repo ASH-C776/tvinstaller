@@ -52,6 +52,7 @@ import com.tvinstaller.adb.AdbState
 import com.tvinstaller.mirror.MirrorGate
 import com.tvinstaller.mirror.MirrorSession
 import com.tvinstaller.mirror.MirrorState
+import com.tvinstaller.mirror.MirrorSupport
 import com.tvinstaller.mirror.ScrcpyServer
 import com.tvinstaller.ui.theme.Alpha
 import com.tvinstaller.ui.theme.Corner
@@ -100,9 +101,12 @@ fun MirrorOverlay(onClose: () -> Unit) {
             state = MirrorState.Failed("连接已断开")
             return@LaunchedEffect
         }
-        val blocked = MirrorGate.verdict(dadb0, target)
-        if (blocked != null) {
-            state = MirrorState.Failed(blocked)
+        val blocked = MirrorGate.check(dadb0, target)
+        if (blocked !is MirrorSupport.Yes) {
+            // 判不出来也当不支持：宁可少看一次，也别把电视再搞崩
+            state = MirrorState.Failed(
+                (blocked as? MirrorSupport.No)?.reason ?: "这台设备不支持画面预览",
+            )
             return@LaunchedEffect
         }
         val ok = AppGraph.adb.withConnection { dadb -> ScrcpyServer.ensureOnDevice(context, dadb) }
