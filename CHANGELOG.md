@@ -1,5 +1,30 @@
 # 更新日志
 
+## [0.6.38] - 2026-12-27
+
+### 回退「电视画面镜像」功能，代码恢复到 0.6.32 状态
+
+回退原因：
+- 创维 8R710_A7EP（Android 13 / Realtek / 只有 armeabi-v7a）一请求虚拟显示，就让厂商
+  `vendor.skyworth.hardware.screenrecord@1.0-service` SIGSEGV，约 1.3s 后 surfaceflinger 在
+  `VdpVirtualDisplaySurface::threadLoop` → `skw_screenrecord::ScreenCapture::getScreenRecordData`
+  处 abort（DEAD_OBJECT），随后框架重启（dropbox 记 SYSTEM_RESTART）。
+- 0.6.35~0.6.37 三次加固闸门（32 位/创维拦截、fail-closed、设备属性读取移出主线程）后，
+  仍无法在设计上保证「除已知机型外任何设备都不会触发厂商取流服务」。这是电视厂商实现缺陷，
+  不是调参能绕开的问题。
+- 甲壳虫 ADB 对照排查：其投屏同样是 scrcpy 套壳（电视 /data/local/tmp 残留 scrcpy-server 1.18
+  与 com.didjdk.adbhelper helper），没有走其它抓帧通道，因此不存在可借鉴的更安全实现。
+
+回退范围（文件级还原到 2a981aa，未做 reset、未整提交 revert）：
+- 还原 MainActivity.kt / AdbManager.kt / BottomNavBar.kt / RemoteScreen.kt
+- 删除 mirror/（MirrorGate、MirrorSession、ScrcpyServer）与 ui/mirror/MirrorOverlay.kt
+- 删除 res/drawable/ic_nav_mirror.xml 与 assets/scrcpy-server.jar
+- 保留 docs/画面投屏-可行性评估.md 作为取证与结论留档、CHANGELOG 0.6.34~0.6.37 历史不删
+
+回退后行为：
+- 底栏恢复「安装 / 运行中 / 设置」三项，不再有「画面」入口
+- 截屏入口恢复原逻辑（含 Android 9 以下存储权限分支）；AdbManager 去掉 peekConnection()
+- 连接、运行列表、收藏、备注、忽略、一键清除、安装、输入法、遥控、资源条逻辑均未改动
 ## [0.6.37] - 2026-12-27
 
 ### 修 0.6.36 的致命漏洞：闸门其实一次都没读到属性，电视又被崩了一次

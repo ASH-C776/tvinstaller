@@ -191,8 +191,6 @@ fun RemoteScreen(
     bottomContentPadding: Dp = 0.dp,
     /** 页面内有浮层（使用说明）展开时通知外层，让悬浮底栏先避让，别挡住弹层内容 */
     onOverlayChange: (Boolean) -> Unit = {},
-    /** 「画面」浮层开着时，截屏入口让位：同一块屏幕不重复开第二路 capture */
-    mirrorActive: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -640,10 +638,7 @@ fun RemoteScreen(
     }
 
     val onScreenshotClick: () -> Unit = {
-        // 画面预览正开着时不再打第二路 capture：同一块屏幕两路抓帧会互相拖慢，也白占 ADB 通道
-        if (mirrorActive) {
-            toast("画面预览中，先关掉再截屏")
-        } else if (Build.VERSION.SDK_INT < 29 &&
+        if (Build.VERSION.SDK_INT < 29 &&
             context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
             PackageManager.PERMISSION_GRANTED
         ) {
