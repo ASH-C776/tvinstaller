@@ -1,5 +1,32 @@
 # 更新日志
 
+## [0.6.35] - 2026-12-27
+
+### 画面预览加安全闸门（创维电视点一次就把电视搞重启）
+
+现场：在创维 8R710_A7EP 上点「画面」，电视黑屏进开机动画。只读拉 crash buffer，链路很清楚：
+
+- 22:38:17.349 厂商截屏服务 `vendor.skyworth.hardware.screenrecord@1.0-service`
+  **SIGSEGV（SEGV_ACCERR）** 挂掉，pid 462
+- 22:38:17.649 `surfaceflinger` 在同一个 HIDL 调用上 abort：
+  `Attempted to retrieve value from failed HIDL call: DEAD_OBJECT`，
+  栈是 `libCaptureScreenClient.so → skw_screenrecord::ScreenCapture::getScreenRecordData`
+  ← `VdpVirtualDisplaySurface::threadLoop()`
+- 22:38:45 dropbox 记 `SYSTEM_RESTART`（框架重启，内核没重启，uptime 连续）
+
+也就是说：scrcpy 申请虚拟显示 → 电视自己的截屏服务崩 → 带崩显示栈 → 框架重启。
+这不是参数能绕开的问题，是厂商实现本身的坑。
+
+新增 `mirror/MirrorGate.kt`，在**推 jar、起 app_process 之前**先判一次：
+- 设备 `ro.product.cpu.abilist` 没有 64 位 → 拦（这台电视只有 armeabi-v7a）
+- 机型 `8R710_A7EP` / 品牌 `skyworth` / fingerprint 前缀 `Skyworth/` → 拦
+- 本进程内起流失败过的目标（按 IP 记）不再重试，重启 App 才清空
+
+被拦时只显示一句口语文案，不起任何设备进程。读不到属性时放行，不因一次 shell 抖动把功能整体挡住。
+
+MuMu 回归：闸门放行 → 首帧 0.4s 正常出图，关闭后无 scrcpy 残留。
+
+
 ## [0.6.34] - 2026-12-27
 
 ### 「看画面」在 MuMu 上跑通全链路（首帧 / 稳定 / 收口）

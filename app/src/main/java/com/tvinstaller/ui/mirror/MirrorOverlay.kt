@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tvinstaller.AppGraph
 import com.tvinstaller.adb.AdbState
+import com.tvinstaller.mirror.MirrorGate
 import com.tvinstaller.mirror.MirrorSession
 import com.tvinstaller.mirror.MirrorState
 import com.tvinstaller.mirror.ScrcpyServer
@@ -76,10 +77,26 @@ fun MirrorOverlay(onClose: () -> Unit) {
 
     BackHandler { onClose() }
 
-    // 1) 准备：把 jar 推到位（短操作，照常计入 activeOps）
+    // 目标身份：闸门的软记忆按 ip 记，换台机器互不影响
+    val target = remember { AppGraph.adb.currentIp.value.orEmpty() }
+
+    // 1) 先过安全闸门，再把 jar 推到位（短操作，照常计入 activeOps）
+    //
+    //    闸门拦住的是「一请求虚拟显示就把电视显示栈带崩」的机型（创维 8R710 系，
+    //    实测厂商 screenrecord 服务 SIGSEGV → surfaceflinger abort → 框架重启）。
+    //    见 MirrorGate 里的 crash buffer 摘要。
     LaunchedEffect(Unit) {
         if (adbState != AdbState.Connected) {
             state = MirrorState.Failed("还没连上电视，先连上再看画面")
+            return@LaunchedEffect
+        }
+        val dadb0 = AppGraph.adb.peekConnection() ?: run {
+            state = MirrorState.Failed("连接已断开")
+            return@LaunchedEffect
+        }
+        val blocked = MirrorGate.verdict(dadb0, target)
+        if (blocked != null) {
+            state = MirrorState.Failed(blocked)
             return@LaunchedEffect
         }
         val ok = AppGraph.adb.withConnection { dadb -> ScrcpyServer.ensureOnDevice(context, dadb) }
@@ -87,6 +104,16 @@ fun MirrorOverlay(onClose: () -> Unit) {
             true -> prepared = true
             null -> state = MirrorState.Failed("连接已断开")
             else -> state = MirrorState.Failed("画面服务推送失败，检查连接后重试")
+        }
+    }
+
+    // 起流失败就把这台设备记下来：本进程内不再重试，宁可少一次功能也不反复折腾电视
+    LaunchedEffect(state) {
+        val s = state
+        if (s is MirrorState.Failed && target.isNotEmpty() &&
+            (s.message.startsWith("电视端启动失败") || s.message.startsWith("没有连上画面通道"))
+        ) {
+            MirrorGate.markFailed(target)
         }
     }
 
