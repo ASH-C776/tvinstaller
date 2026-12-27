@@ -34,6 +34,7 @@ import com.tvinstaller.ui.components.BottomNavBar
 import com.tvinstaller.ui.components.BottomNavBarHeight
 import com.tvinstaller.ui.components.NavItem
 import com.tvinstaller.ui.install.InstallSheet
+import com.tvinstaller.ui.mirror.MirrorOverlay
 import com.tvinstaller.ui.remote.Haptics
 import com.tvinstaller.ui.remote.RemoteScreen
 import com.tvinstaller.ui.settings.SettingsScreen
@@ -98,6 +99,8 @@ class MainActivity : ComponentActivity() {
                 var sheet by rememberSaveable { mutableStateOf(SheetName.NONE) }
                 // 遥控页内的浮层（使用说明）是否展开：展开时悬浮底栏先让开
                 var overlayOpen by remember { mutableStateOf(false) }
+                // 画面浮层：用普通 remember，重建后不恢复「弹窗开着但会话没了」的状态
+                var mirrorOpen by remember { mutableStateOf(false) }
                 val updateState by AppGraph.update.uiState.collectAsState()
 
                 // 上报当前页面，供自动更新判断“回到主页面再弹窗”
@@ -117,6 +120,7 @@ class MainActivity : ComponentActivity() {
                         ScreenName.HOME -> RemoteScreen(
                             bottomContentPadding = NavBarReservedSpace,
                             onOverlayChange = { overlayOpen = it },
+                            mirrorActive = mirrorOpen,
                         )
                         ScreenName.SETTINGS -> SettingsScreen(
                             onBack = { screen = ScreenName.HOME },
@@ -132,8 +136,8 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
-                    // 悬浮导航条只在遥控主页出现；全屏页、说明弹层展开时都要让位
-                    if (screen == ScreenName.HOME && !overlayOpen) {
+                    // 悬浮导航条只在遥控主页出现；全屏页、说明弹层、画面浮层展开时都要让位
+                    if (screen == ScreenName.HOME && !overlayOpen && !mirrorOpen) {
                         BottomNavBar(
                             onSelect = { item ->
                                 when (item) {
@@ -142,6 +146,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onOpenRunningApps = { sheet = SheetName.RUNNING },
+                            onOpenMirror = { mirrorOpen = true },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
@@ -153,6 +158,10 @@ class MainActivity : ComponentActivity() {
                     SheetName.INSTALL -> InstallSheet(onDismiss = { sheet = SheetName.NONE })
                     SheetName.RUNNING -> RunningAppsSheet(onDismiss = { sheet = SheetName.NONE })
                     SheetName.NONE -> Unit
+                }
+                // 画面浮层：覆盖层，不进主布局流（避免遥控页 edgeGap 重算导致底下抖动）
+                if (mirrorOpen) {
+                    MirrorOverlay(onClose = { mirrorOpen = false })
                 }
                 // 在线更新弹窗挂在最外层，设置页手动检查时也能覆盖显示
                 UpdateDialog(

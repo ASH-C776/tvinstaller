@@ -7,7 +7,7 @@ plugins {
 }
 
 // 版本号三段数字，versionCode 用公式 major*10000 + minor*100 + patch（与客户端 parseVersionCode 一字不差）
-val appVersionName = "0.6.32"
+val appVersionName = "0.6.34"
 val appVersionCode = appVersionName
     .split(".")
     .map { it.toInt() }
@@ -108,3 +108,4 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
 }
+

@@ -177,6 +177,15 @@ class AdbManager(private val appContext: Context) {
     }
 
     /**
+     * 镜像会话专用：直接借当前连接引用，**不计入 activeOps**。
+     *
+     * 画面流是长连接：如果塞进 [withConnection] 里，activeOps 会一直 >0，5s 心跳就永久停摆，
+     * 静止画面（没有视频帧）时只能等 10s socket 超时把整条连接判死。这里只借引用，
+     * 心跳照常跑，视频流自己的读取不占着任何计数。
+     */
+    fun peekConnection(): Dadb? = dadb
+
+    /**
      * 心跳探测：发一条极轻量命令验证连接是否真实可用（无线 ADB 空闲会静默掉线）。
      * 成功返回 true；失败立即关闭会话、置未连接并唤醒 keeper 重连。
      */

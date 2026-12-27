@@ -1,5 +1,44 @@
 # 更新日志
 
+## [0.6.34] - 2026-12-27
+
+### 「看画面」在 MuMu 上跑通全链路（首帧 / 稳定 / 收口）
+
+调试过程中修掉三个真问题，都是「出不了图」的元凶：
+
+- 背压丢帧时没取输出：`feed()` 在 `pending >= 3` 时直接 return，跳过了 `drainOutput()`，
+  解码器攒满输入又没人取输出 → 活锁，画面永远停在「正在连接画面…」。
+  改成进 `feed()` 先 `drainOutput()` 再判背压
+- 断连收口太急：`LaunchedEffect(adbState)` 只要状态不是 Connected 就 `close()`，
+  而卡喵的 ADB 会因心跳/推送短暂跳到 Connecting，刚开画面就被自己关掉。
+  改成 `snapshotFlow` + 1.2s 等待，确认「持续不在 Connected」才收口
+- 收尾时 `codec` 已 stop 仍被调用 `dequeueInputBuffer`，抛 IllegalStateException 打一屏日志；
+  现在关闭中静默退出，不再当错误
+
+另外把调试期的临时探针全部撤掉（离屏 Surface 开关、包计数/十六进制打印、两个自检类、
+`--ez selftest` 入口），主链路只剩 `decoder started` 与 `first frame rendered` 两条日志。
+
+实测（MuMu 192.168.31.172:5555，Android 15 / x86_64）：
+- 点「画面」→ 推 jar → 起 server → 连 socket → 硬解 1280x720，**首帧 0.4s**（decoder started 25.203 → first frame 25.608）
+- 连续看 30s 共 360 帧，背压只丢 3 帧
+- 点 × 关闭后：`pgrep -f com.genymobile.scrcpy.Server` 为空，App 进程存活，底栏恢复
+
+## [0.6.33] - 2026-12-27
+
+### 新增「内网看画面」（底栏第 4 个入口，scrcpy-server 推流 + 手机硬解）
+
+- 底栏加第 4 个图标「电视画面」（`ic_nav_mirror`），与安装/运行中/设置同尺寸同 tint 同热区壳
+- 弹窗是全屏 scrim 上的居中圆角卡片（`Corner.Sheet`），右上角原生 ×（`关闭画面`），16:9 画面区
+- 链路：jar 从 assets 推 `/data/local/tmp/scrcpy-server.jar`（md5 一致才跳过）→ `app_process` 起
+  server（`audio=false control=false max_size=1280 max_fps=30 video_bit_rate=3000000
+  tunnel_forward=true cleanup=false video_codec_options=i-frame-interval:int=1`）→ `dadb.open`
+  连 `localabstract:scrcpy` → 读 64B 设备名 + 12B codec meta → MediaCodec 硬解到 TextureView
+- 生命周期：弹窗关闭 / Activity onStop / 断连 / 解码异常统一走幂等 `close()`；打开状态用普通
+  `remember`（不用 rememberSaveable），旋转重建不会出现「弹窗开着但会话没了」
+- 镜像期间挡住「截屏」入口（提示「画面预览中，先关掉再截屏」）；画面会话不计 `activeOps`，
+  5s 心跳照跑，静止画面不会被 socket 超时判死
+
+
 ## [0.6.32] - 2026-12-27
 
 ### 顶部连接状态条下移 + 收薄，顶栏三块间距均衡
