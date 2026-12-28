@@ -100,15 +100,10 @@ import com.tvinstaller.AppGraph
 import com.tvinstaller.R
 import com.tvinstaller.adb.AdbState
 import com.tvinstaller.adb.RemoteOps
-import com.tvinstaller.ime.ImeBarState
 import com.tvinstaller.ime.ImeInstaller
 import com.tvinstaller.ime.ImePack
 import com.tvinstaller.ime.ImeLinkState
 import com.tvinstaller.ime.ImePresence
-import com.tvinstaller.ime.ImeStage
-import com.tvinstaller.ime.TvKeyboard
-import com.tvinstaller.ime.TvKeyboardState
-import com.tvinstaller.ime.imeBarState
 import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.components.ConnectionStatusBar
 import com.tvinstaller.ui.theme.Alpha
@@ -235,18 +230,16 @@ fun RemoteScreen(
     var showPicker by remember { mutableStateOf(false) }
     var devices by remember { mutableStateOf(AppGraph.prefs.getIps()) }
     val currentLabel = devices.firstOrNull { it.ip == adbIp }?.label
-    // 电视输入：本地草稿、配对弹层、配对错误
+    // 电视输入：本地草稿、三步初始化弹层、配对错误
     val imeLink by AppGraph.ime.state.collectAsState()
     var imeText by rememberSaveable { mutableStateOf("") }
-    var showPair by rememberSaveable { mutableStateOf(false) }
+    // 三步初始化弹层（安装 → 设默认 → 配对）：只在输入条不是绿色时由用户点开
+    var showSetup by rememberSaveable { mutableStateOf(false) }
     var pairError by remember { mutableStateOf<String?>(null) }
     // 第几次提交配对码：每提交一次自增，用来把弹层里的 6 个格子清空
     var pairAttempt by remember { mutableStateOf(0) }
-    // 电视上没装卡喵输入法时，配对层先变成"安装引导"
-    var imeMissing by remember { mutableStateOf(false) }
-    var imeInstalling by remember { mutableStateOf(false) }
-    var imeStage by remember { mutableStateOf("") }
-    var imeInstallError by remember { mutableStateOf<String?>(null) }
+    // 一键配置 / 安装进行中：按钮转圈并禁用
+    var imeConfiguring by remember { mutableStateOf(false) }
     // 正在查电视有没有装输入法（点下去到出结果之间防空转）
     var imeChecking by remember { mutableStateOf(false) }
     val imeIp = adbIp ?: AppGraph.prefs.getDefaultIp()?.ip
@@ -268,19 +261,18 @@ fun RemoteScreen(
             AppGraph.ime.onNotice = null
         }
     }
-    LaunchedEffect(showHelp, showPair) { onOverlayChange(showHelp || showPair) }
+    LaunchedEffect(showHelp, showSetup) { onOverlayChange(showHelp || showSetup) }
 
-    // 输入法链路状态变化：连上就把配对层收掉；失败只在「用户已经打开配对层」时写进错误行。
-    // **需要配对时不自动弹层** —— 配对框只由用户主动入口（点输入条 / 点一键安装）打开，
-    // 状态交给输入条自己说（「要配对 · 看电视上的 6 位码」），点一下才弹。
+    // 输入法链路状态变化：连上就把初始化弹层收掉；失败只在「弹层开着」时写进错误行。
+    // **需要配对时不自动弹层** —— 弹层只由用户点输入条打开。
     LaunchedEffect(imeLink) {
         when (val s = imeLink) {
             is ImeLinkState.Connected -> {
-                showPair = false
+                showSetup = false
                 pairError = null
             }
             is ImeLinkState.Failed -> {
-                if (showPair) pairError = s.reason else toast(s.reason, isError = true)
+                if (showSetup) pairError = s.reason else toast(s.reason, isError = true)
             }
             else -> {}
         }
@@ -292,10 +284,6 @@ fun RemoteScreen(
     var imePresence by remember { mutableStateOf<ImePresence?>(null) }
     var imeProbing by remember { mutableStateOf(false) }
     val imeFieldMissing by AppGraph.ime.fieldMissing.collectAsState()
-
-    // 发送前那次「电视软键盘弹没弹」校验的节流时间戳：连按回车时不要连发 shell。
-    // 这个校验结果只用来给一句轻提示，不写进输入条状态，所以不保存、不留档。
-    var kbCheckAt by remember { mutableStateOf(0L) }
 
     // ADB 会话变了就作废缓存（换了电视、断了又连上，结论都得重查）。
     // 连上以后每 5s 复查一次：用户可能拿电视遥控把输入法切走，不复查就会一直显示旧名字。
@@ -324,23 +312,20 @@ fun RemoteScreen(
         }
     }
 
-    // 打开电视输入：**不管连着没连着**都先确认电视的默认输入法还是不是卡喵。
-    // 以前只在“未连接”时才查，于是配对好之后用遥控器把输入法切走，点输入框只是弹手机键盘，
-    // 根本没人去把电视切回来——这就是「遥控器切走之后手机切不回来」的原因。
-    fun prepareIme(focusAfter: Boolean) {
+    // 打开电视输入（点绿色输入条）：确认电视的默认输入法还是不是卡喵，然后连通道、要焦点。
+    // 用户拿遥控把输入法切走后，点一下就能切回来。
+    fun startTyping() {
         val ip = imeIp
         if (ip == null) {
             toast("先在设置里添加电视 IP", isError = true)
             Haptics.fail()
             return
         }
-        if (imeChecking || imeInstalling) return
+        if (imeChecking || imeConfiguring) return
         pairError = null
-        imeInstallError = null
         if (adbState != AdbState.Connected) {
             // 连不上 ADB 就查不到安装情况：能弹键盘就先弹，链路交给它自己重连
-            imeMissing = false
-            if (focusAfter) imeFocusTick++ else AppGraph.ime.connect(ip)
+            imeFocusTick++
             return
         }
         imeChecking = true
@@ -349,16 +334,13 @@ fun RemoteScreen(
                 val presence = AppGraph.adb.withConnection { ImePack.probe(it) }
                 imePresence = presence
                 if (presence is ImePresence.Missing) {
-                    imeMissing = true
-                    showPair = true
+                    showSetup = true
                     return@launch
                 }
-                imeMissing = false
                 // 探不到（probe 返回 null，ADB 抽风）时也按「不是默认」处理，setDefault 是幂等的
                 val isDefault = (presence as? ImePresence.Installed)?.isDefault == true
                 var switchedNow = false
                 if (!isDefault) {
-                    toast("正在把电视切回卡喵输入法…")
                     val switched = AppGraph.adb.withConnection { ImePack.setDefault(it) }
                     if (switched != true) {
                         toast("电视不让手机改默认输入法，请在电视设置里选卡喵输入法", isError = true)
@@ -372,94 +354,114 @@ fun RemoteScreen(
                 if (switchedNow) AppGraph.ime.disconnectAndAwait()
                 val link = AppGraph.ime.ensureConnected(ip, attempts = if (switchedNow) 8 else 3)
                 if (link is ImeLinkState.Failed) {
-                    toast("电视上点一下输入框，再点这里", isError = true)
+                    // 通道连不上（电视没开输入法/不在同一网络）：把三步弹层亮出来，让人看到卡在哪一步
+                    showSetup = true
                     return@launch
                 }
-                // 走到这一步一定是用户点了输入条：需要配对就直接把配对层亮出来，
-                // 不让链路自己弹（那样会变成「连上就弹框」）
+                // 需要配对就把三步弹层亮出来（第三步露输码格），不让链路自己弹
                 if (link is ImeLinkState.NeedPair) {
                     pairError = null
-                    showPair = true
+                    showSetup = true
                     return@launch
                 }
-                if (focusAfter) imeFocusTick++
+                imeFocusTick++
             } finally {
                 imeChecking = false
             }
         }
     }
 
-    // 输入条显什么，完全由这五个信号推导（文案规则集中在 ime/ImeBarState.kt 里）
-    val imeBar = imeBarState(
-        hasIp = imeIp != null,
-        adbConnected = adbState == AdbState.Connected,
-        adbConnecting = adbState == AdbState.Connecting || adbState == AdbState.AwaitingAuth,
-        presence = imePresence,
-        probing = imeChecking || imeProbing,
-        installing = imeInstalling,
-        installStage = imeStage,
-        link = imeLink,
-        fieldMissing = imeFieldMissing,
-    )
+    // ---- 跨屏输入就绪判定：只看三项能力（装没装 / 是不是默认 / 配没配对）----
+    // 电视输入法现在弹没弹、链路是不是刚好连着，都不参与「绿还是淡红」；
+    // 令牌在、且电视没明确说「不认识这台手机」，就算配过对。
+    val imeInstalled = imePresence is ImePresence.Installed
+    val imeIsDefault = (imePresence as? ImePresence.Installed)?.isDefault == true
+    val imeToken = imeIp?.let { AppGraph.prefs.getImeToken(it) }
+    val imePaired = (imeLink is ImeLinkState.Connected) ||
+        (!imeToken.isNullOrBlank() && imeLink !is ImeLinkState.NeedPair)
+    val imeReady = imeInstalled && imeIsDefault && imePaired
 
-    // 点输入条：按阶段分派。能自己解决的自己解决，必须用户动手的说清楚去哪。
+    // 点输入条：就绪就直接进输入状态；没就绪就拉起三步初始化弹层。
     fun onImeBarTap() {
-        when (imeBar.stage) {
-            ImeStage.NoIp -> {
-                toast("先在设置里添加电视 IP", isError = true)
-                Haptics.fail()
-            }
-            ImeStage.NotInstalled -> {
-                imeMissing = true
-                showPair = true
-            }
-            ImeStage.Unpaired -> {
-                pairError = null
-                showPair = true
-            }
-            // 链路通但电视上没有输入框：别弹键盘（弹了也写不进去），直接告诉他先点电视那边
-            ImeStage.NoField -> toast("在电视上点一下输入框，再回来点这里")
-            ImeStage.Busy -> Unit
-            // 其余（不是默认 / ADB 掉线 / 重连中 / 就绪）都走同一条「查→切→连→要焦点」
-            else -> prepareIme(focusAfter = true)
+        if (imeIp == null) {
+            toast("先在设置里添加电视 IP", isError = true)
+            Haptics.fail()
+            return
+        }
+        if (imeReady) {
+            startTyping()
+        } else {
+            pairError = null
+            showSetup = true
         }
     }
 
-    /** 把内置的卡喵输入法装到电视并设为默认，装完直接进配对 */
-    fun installIme() {
-        val ip = imeIp ?: return
-        if (imeInstalling) return
-        imeInstalling = true
-        imeInstallError = null
-        imeStage = "正在连接电视…"
+    /**
+     * 一键配置：按顺序补齐未完成项 —— 安装 → 设默认 → 配对，已满足的跳过。
+     * 全程只改状态，任何失败都退回一句 toast，弹层里不堆说明话术。
+     */
+    fun configureIme() {
+        val ip = imeIp
+        if (ip == null) {
+            toast("先在设置里添加电视 IP", isError = true)
+            return
+        }
+        if (imeConfiguring) return
+        imeConfiguring = true
+        pairError = null
         scope.launch {
-            val res = AppGraph.adb.withConnection { dadb ->
-                ImeInstaller.ensure(context, dadb, imePresence) { s -> imeStage = s }
-            }
-            imeInstalling = false
-            imeStage = ""
-            when (res) {
-                null -> imeInstallError = "连接已断开，请重连后重试"
-                ImeInstaller.Result.Ready -> {
-                    imeMissing = false
-                    Haptics.tick()
-                    toast("卡喵输入法已装好")
-                    // 装完状态变了：把「已安装且是默认」写进缓存，不然输入条还停在「还没装」
-                    imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
-                    // 输入法刚起来，端口还没监听：多轮重试去等，比固定等 800ms 更贴近真实情况
-                    val link = AppGraph.ime.ensureConnected(ip, attempts = 8)
-                    // 用户点的就是「一键安装」：装完需要配对，直接把配对层亮出来（不是链路自己弹的）
-                    if (link is ImeLinkState.NeedPair) {
-                        pairError = null
-                        showPair = true
+            try {
+                // 1) 没装才装（ImeInstaller 里已经区分「装了只是不是默认」的情况，不会白推包）
+                if (imePresence !is ImePresence.Installed) {
+                    val res = AppGraph.adb.withConnection { dadb ->
+                        ImeInstaller.ensure(context, dadb, imePresence) { }
+                    }
+                    when (res) {
+                        null -> {
+                            toast("连接已断开，请重连后重试", isError = true)
+                            return@launch
+                        }
+                        ImeInstaller.Result.Ready -> {
+                            imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
+                        }
+                        ImeInstaller.Result.NeedManualSwitch -> {
+                            imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
+                            toast(ImePack.MANUAL_TIP, isError = true)
+                            Haptics.fail()
+                            return@launch
+                        }
+                        is ImeInstaller.Result.Failed -> {
+                            toast(res.message, isError = true)
+                            Haptics.fail()
+                            return@launch
+                        }
                     }
                 }
-                // 装上了但电视不让 shell 改默认：留在安装层里给一句手动提示，别把人推去配对（那个码这时候看不到）
-                ImeInstaller.Result.NeedManualSwitch -> {
-                    imePresence = ImePresence.Installed(isDefault = false, currentLabel = "")
-                    imeInstallError = "${ImePack.MANUAL_TIP}，之后再点一次这里"
+                // 2) 装了但不是默认：只切默认
+                val now = imePresence
+                if (now is ImePresence.Installed && !now.isDefault) {
+                    val ok = AppGraph.adb.withConnection { ImePack.setDefault(it) } == true
+                    imePresence = AppGraph.adb.withConnection { ImePack.probe(it) }
+                    // 换过输入法就得重建会话：旧会话绑在上一个输入法实例上，写进去没人接
+                    AppGraph.ime.disconnectAndAwait()
+                    if (!ok) {
+                        toast(ImePack.MANUAL_TIP, isError = true)
+                        Haptics.fail()
+                        return@launch
+                    }
                 }
-                is ImeInstaller.Result.Failed -> imeInstallError = res.message
+                // 3) 配对：连一次通道；要码就让电视把码亮出来，等用户在弹层里输
+                val link = AppGraph.ime.ensureConnected(ip, attempts = 8)
+                when (link) {
+                    is ImeLinkState.NeedPair -> AppGraph.ime.showPairCodeOnTv(ip)
+                    is ImeLinkState.Connected -> {
+                        Haptics.tick()
+                        showSetup = false
+                    }
+                    else -> toast("电视上点一下输入框，再点这里", isError = true)
+                }
+            } finally {
+                imeConfiguring = false
             }
         }
     }
@@ -477,25 +479,18 @@ fun RemoteScreen(
         AppGraph.ime.showPairCodeOnTv(ip)
     }
 
-    /** 丢掉本机配对记录、从头配一次：清掉旧令牌，再让电视把码亮出来 */
-    fun repairIme() {
-        val ip = imeIp ?: return
-        AppGraph.prefs.clearImeToken(ip)
-        AppGraph.ime.disconnect()
-        pairAttempt++
-        pairError = null
-        toast("已清掉本机配对记录 · 接着输电视上的 6 位码")
-        AppGraph.ime.showPairCodeOnTv(ip)
-    }
-
-    // 配对弹层开着的时候，每 45 秒让电视把码续亮一次：
+    // 三步弹层开着的时候，只差配对时每 45 秒让电视把码续亮一次：
     // 电视那边只亮 2 分钟，用户从手机走回电视往往就灭了；电视限流是 1 分钟 8 次，这个节奏远低于它
-    LaunchedEffect(showPair) {
-        if (!showPair) return@LaunchedEffect
-        showPairCode()
+    LaunchedEffect(showSetup, imeInstalled, imeIsDefault, imePaired) {
+        if (!showSetup) return@LaunchedEffect
         while (isActive) {
+            // 前两步好了、只差配对，电视才会画码；已经把码配掉的就别再去晃它
+            if (imeInstalled && imeIsDefault && !imePaired &&
+                AppGraph.ime.state.value !is ImeLinkState.Connected
+            ) {
+                showPairCode()
+            }
             delay(45_000)
-            if (AppGraph.ime.state.value is ImeLinkState.NeedPair) showPairCode()
         }
     }
 
@@ -867,7 +862,7 @@ fun RemoteScreen(
 
             /* ---------- 电视输入条：浮在「连接状态条」与「关机/截屏」之间居中 ---------- */
             RemoteImeBar(
-                state = imeBar,
+                ready = imeReady,
                 text = imeText,
                 onTextChange = {
                     imeText = it
@@ -882,28 +877,13 @@ fun RemoteScreen(
                     // 切不动时手机内容和电视保持一致，不会出现「手机空了、电视还有字」。
                     AppGraph.ime.commit(imeText)
                     AppGraph.ime.nextField()
-                    // 发送前的一次性校验：电视端软键盘根本没弹着，说明那边大概率没有输入框焦点。
-                    // 与发送并行（不拖慢落定），只给一句轻提示 —— 输入条颜色不因此变红，
-                    // 三步初始化/配对状态也一概不动；连按回车按 1.5s 节流，读不到就当不知道。
-                    val now = System.currentTimeMillis()
-                    if (adbState == AdbState.Connected && now - kbCheckAt > 1_500L) {
-                        kbCheckAt = now
-                        scope.launch {
-                            val shown = withTimeoutOrNull(1_500L) {
-                                AppGraph.adb.withConnection { TvKeyboard.probe(it) }
-                            }
-                            if (shown == TvKeyboardState.Hidden) {
-                                toast("电视端当前没有输入框焦点")
-                            }
-                        }
-                    }
                 },
                 gapTopPx = statusBottomWin,
                 gapBottomPx = topKeyTopWin,
                 contentTopPx = contentTopWin,
                 modifier = Modifier.align(Alignment.TopStart),
-                // 配对层开着时键盘归配对层：本条不许再把它收起来
-                imeHold = showPair,
+                // 三步弹层开着时键盘归弹层（输配对码）：本条不许再把它收起来
+                imeHold = showSetup,
             )
 
             /* ---------- 两条分界线现在作为布局元素放在三段 Column 里，保证线距严格相等 ---------- */
@@ -1294,27 +1274,22 @@ fun RemoteScreen(
         )
     }
 
-    // 电视输入配对弹层：只需要 6 位码，地址沿用当前电视
-    if (showPair) {
-        ImePairSheet(
-            ip = imeIp ?: "当前电视",
-            error = pairError,
-            busy = imeLink is ImeLinkState.Connecting,
-            onPair = { pairIme(it) },
-            imeMissing = imeMissing,
-            installing = imeInstalling,
-            stageText = imeStage,
-            installError = imeInstallError,
-            onInstallIme = { installIme() },
-            attempt = pairAttempt,
+    // 跨屏输入三步初始化弹层（安装 → 设默认 → 配对）：只由点淡红输入条拉开
+    if (showSetup) {
+        ImeSetupSheet(
+            installed = imeInstalled,
+            isDefault = imeIsDefault,
+            paired = imePaired,
+            busy = imeConfiguring,
+            pairBusy = imeLink is ImeLinkState.Connecting,
+            pairError = pairError,
             codeRejected = (imeLink as? ImeLinkState.NeedPair)?.codeRejected == true,
-            onShowCode = { showPairCode() },
-            onRepair = { repairIme() },
+            attempt = pairAttempt,
+            onConfigure = { configureIme() },
+            onPair = { pairIme(it) },
             onDismiss = {
-                showPair = false
+                showSetup = false
                 pairError = null
-                imeMissing = false
-                imeInstallError = null
             },
         )
     }

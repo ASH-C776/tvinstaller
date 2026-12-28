@@ -43,8 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tvinstaller.R
-import com.tvinstaller.ime.ImeBarState
-import com.tvinstaller.ime.ImeStage
 import com.tvinstaller.ui.theme.Alpha
 import com.tvinstaller.ui.theme.Corner
 import com.tvinstaller.ui.theme.panelSurface
@@ -53,16 +51,21 @@ import com.tvinstaller.ui.theme.statusPalette
 /** 输入条高度：贴着状态条下面的一条，不抢遥控按键的位置 */
 val TvInputBarHeight = 46.dp
 
+/** 输入条只有这一个字面：跨屏输入 */
+private const val ImeBarLabel = "跨屏输入"
+
 /**
- * 电视文字输入条。
+ * 电视文字输入条（极简两态）。
  *
- * 显示什么完全由 [state] 决定（见 `ime/ImeBarState.kt`）：灰=没开始/无关，橙=点一下能解决，
- * 红=得去别处动手，绿=能用。点一下统一回调 [onTap]，由上层按阶段决定是连、是切默认、
- * 是弹配对还是弹键盘；要焦点只认 [focusSignal]。
+ * 文案永远是「跨屏输入」，不再显示阶段提示、输入法名字或任何引导话术：
+ * - [ready] = true（已装 + 已默认 + 已配对）：绿点，点一下就能打字；
+ * - [ready] = false：淡红点，点一下由上层拉起三步初始化弹层。
+ *
+ * 键盘要焦点只认 [focusSignal]；未就绪时自动收起键盘。
  */
 @Composable
 fun TvInputBar(
-    state: ImeBarState,
+    ready: Boolean,
     text: String,
     onTextChange: (String) -> Unit,
     onTap: () -> Unit,
@@ -73,15 +76,7 @@ fun TvInputBar(
     imeHold: Boolean = false,
 ) {
     val palette = statusPalette()
-
-    val dotColor: Color = when (state.stage) {
-        ImeStage.Ready -> palette.green
-        ImeStage.NoField -> palette.gray
-        ImeStage.NoIp -> palette.gray
-        ImeStage.AdbDown, ImeStage.NotInstalled -> palette.red
-        ImeStage.NotDefault, ImeStage.Unpaired, ImeStage.Reconnecting, ImeStage.Busy -> palette.orange
-    }
-    val showPlaceholder = text.isEmpty() && !state.stage.canType
+    val dotColor: Color = if (ready) palette.green else palette.red
 
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -93,20 +88,20 @@ fun TvInputBar(
         if (field.text != text) field = TextFieldValue(text, TextRange(text.length))
     }
 
-    // 断线时清掉焦点，避免键盘还挂着
-    // [imeHold] = 外面有浮层正在用键盘（配对层）：此时键盘不归本条管，
-    // 一次都不许收 —— 否则电视那边状态一变（正在连/要配对），这里就把配对码输到一半的键盘顶掉
-    LaunchedEffect(state.stage, imeHold) {
+    // 未就绪时清掉焦点，避免键盘还挂着
+    // [imeHold] = 外面有浮层正在用键盘（配对输码）：此时键盘不归本条管，
+    // 一次都不许收 —— 否则电视那边状态一变，这里就把配对码输到一半的键盘顶掉
+    LaunchedEffect(ready, imeHold) {
         if (imeHold) return@LaunchedEffect
-        if (!state.stage.canType && focused) {
+        if (!ready && focused) {
             focused = false
             keyboard?.hide()
         }
     }
 
-    // 上层确认完「电视那边确实是卡喵输入法、链路能用」之后才让它要焦点
+    // 上层确认完「三项都满足、链路能用」之后才让它要焦点
     LaunchedEffect(focusSignal) {
-        if (focusSignal > 0 && state.stage.canType) {
+        if (focusSignal > 0 && ready) {
             focus.requestFocus()
             keyboard?.show()
         }
@@ -140,10 +135,10 @@ fun TvInputBar(
                     .weight(1f)
                     .clickable { onTap() },
             ) {
-                if (state.stage.canType) {
+                if (ready) {
                     if (text.isEmpty() && !focused) {
                         Text(
-                            text = state.text,
+                            text = ImeBarLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -169,11 +164,10 @@ fun TvInputBar(
                     )
                 } else {
                     Text(
-                        text = state.text,
+                        text = ImeBarLabel,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        // 认不出的输入法会直接显示包名（可能很长）：宁可显示「…」也别被硬切断
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -181,7 +175,7 @@ fun TvInputBar(
 
             Spacer(Modifier.width(6.dp))
             EnterButton(
-                enabled = state.stage.canType && text.isNotEmpty(),
+                enabled = ready && text.isNotEmpty(),
                 onClick = {
                     onSend()
                     keyboard?.hide()

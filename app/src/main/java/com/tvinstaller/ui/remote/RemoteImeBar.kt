@@ -9,7 +9,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.tvinstaller.ime.ImeBarState
 
 /**
  * 电视输入条：浮在「连接状态条」与「关机/截屏」之间的空隙里垂直居中。
@@ -24,7 +23,7 @@ import com.tvinstaller.ime.ImeBarState
  */
 @Composable
 internal fun RemoteImeBar(
-    state: ImeBarState,
+    ready: Boolean,
     text: String,
     onTextChange: (String) -> Unit,
     onTap: () -> Unit,
@@ -64,10 +63,10 @@ internal fun RemoteImeBar(
             .offset(y = with(density) { (barTopPx - contentTopPx).toDp() }),
     ) {
         TvInputBar(
-            state = state,
+            ready = ready,
             text = text,
             onTextChange = onTextChange,
-            // 点一下的分派在页面的 onImeBarTap 里：不是默认就切回、没装就引导装、没框就提示
+            // 点一下的分派在页面的 onImeBarTap 里：就绪直接打字，没就绪拉起三步初始化
             onTap = onTap,
             focusSignal = focusSignal,
             onSend = onSend,
