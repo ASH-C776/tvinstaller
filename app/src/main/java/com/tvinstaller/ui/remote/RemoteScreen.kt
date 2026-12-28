@@ -110,9 +110,11 @@ import com.tvinstaller.ime.imeBarState
 import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.components.ConnectionStatusBar
 import com.tvinstaller.ui.theme.Alpha
+import com.tvinstaller.ui.theme.DarkKeyBlue
 import com.tvinstaller.ui.theme.DarkKeyBrick
 import com.tvinstaller.ui.theme.DarkKeyPurple
 import com.tvinstaller.ui.theme.DarkKeyTeal
+import com.tvinstaller.ui.theme.LightKeyBlue
 import com.tvinstaller.ui.theme.LightKeyBrick
 import com.tvinstaller.ui.theme.LightKeyPurple
 import com.tvinstaller.ui.theme.LightKeyTeal
@@ -179,7 +181,7 @@ private const val VolRepeatBurst = 1
 /**
  * 遥控主页（手势版）。
  *
- *  - 上排工具条：音量 −/+、关机、截屏，底边就是 OK 区的上边界
+ *  - 上排工具条：关机、截屏、信息，底边就是 OK 区的上边界
  *  - OK 键：单击 = 确认；按住滑动 = 方向（越阈值吸附锁定，保持不动则连发）
  *  - 主页键：单击 = 主页；向左拖 = 返回；向右拖 = 菜单
  *
@@ -191,6 +193,8 @@ fun RemoteScreen(
     bottomContentPadding: Dp = 0.dp,
     /** 页面内有浮层（使用说明）展开时通知外层，让悬浮底栏先避让，别挡住弹层内容 */
     onOverlayChange: (Boolean) -> Unit = {},
+    /** 点「信息」工具键：由外层切到全屏信息页（本页不自己持有该页面状态） */
+    onInfo: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -1028,8 +1032,8 @@ fun RemoteScreen(
                     .padding(bottom = GroupBottomPad),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                /* ---------- 上区：关机 / 截屏 ---------- */
-                // 左右宽度被这两枚键平均分成 3 份：左留白 = 键间距 = 右留白
+                /* ---------- 上区：关机 / 截屏 / 信息 ---------- */
+                // 左右宽度被这三枚键平均分成 4 份：左留白 = 键间距 = 右留白
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1053,6 +1057,14 @@ fun RemoteScreen(
                         capturing = isCapturing,
                         color = if (dark) DarkKeyTeal else LightKeyTeal,
                         onCenter = { shotCenterPage = it },
+                    )
+                    // 信息键是「进页面」而不是给电视发指令：断线时也允许点进去，页面自己说明未连接
+                    ToolKey(
+                        label = "信息",
+                        enabled = true,
+                        color = if (dark) DarkKeyBlue else LightKeyBlue,
+                        onDown = onInfo,
+                        icon = { m, c -> InfoIcon(modifier = m, color = c) },
                     )
                 }
 
@@ -1967,6 +1979,20 @@ private fun CameraIcon(
     )
 }
 
+/** 信息：Material outlined `action/info`（24dp 栅格），颜色由调用方传入 */
+@Composable
+private fun InfoIcon(
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+) {
+    Icon(
+        painter = painterResource(R.drawable.ic_key_info),
+        contentDescription = null,
+        tint = color,
+        modifier = modifier,
+    )
+}
+
 /* ---------------- 使用说明：右上角叹号 + 弹层 ---------------- */
 
 
@@ -1988,6 +2014,7 @@ private fun RemoteHelpSheet(onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(18.dp))
             HelpItem("关机", "按住 1.5 秒才发出指令，中途松手立即取消。")
+            HelpItem("信息", "点一下打开这台电视的设备信息（型号、屏幕、网络、存储等），只读不改任何设置。")
             HelpItem("音量区", "左右滑动调节音量，右滑加、左滑减，按住不放会连续调；向上滑切换静音。")
             HelpItem("方向区（OK 四周）", "在 OK 周围按住或滑动即发对应方向键，按住不动会连续走，松手停。")
             HelpItem("OK 键", "0.4 秒内抬手 = 确认；按住超过 0.4 秒算犹豫，抬手不发。")

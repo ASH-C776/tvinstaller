@@ -1,5 +1,35 @@
 # 更新日志
 
+## [0.6.39] - 2026-12-28
+
+### 新增主界面「信息」工具键 + 全屏设备信息页（只读）
+
+入口：
+- 遥控页上区工具条从「关机 / 截屏」扩到「关机 / 截屏 / 信息」，三键同尺寸（68dp）、
+  同圆角（22dp）、同 1.5dp 白描边，横向按 4 份等距排布（SpaceEvenly，左右留白 = 键间距）。
+- 信息键用莫兰迪蓝（LightKeyBlue / DarkKeyBlue，两套主题已有的键色 Token，未新增色值），
+  图标新增 `ic_key_info.xml`（Material outlined `action/info`，24dp 栅格）。
+- 底栏不动：仍是「安装 / 运行中 / 设置」三项。
+
+信息页：
+- 全屏只读页，与设置页同一套导航规范（左上返回按钮 + headlineSmall 标题，返回键/系统返回都回主页）。
+- 每次进入实时抓一次，不缓存、不设刷新按钮；退出即丢弃。
+- 分组：基础 / 屏幕 / 网络 / 存储与内存 / 应用状态 / 硬件 / ADB 连接。
+- 屏幕分组按实测口径分层：主值 `sys.display-size`（面板物理分辨率 4K），
+  副行写 `wm size` 的 Override（UI 渲染 1080p）与 `wm density` 的 Override（240 dpi）；
+  另列 `persist.sys.panel_size`（英寸）与 `mActiveSfDisplayMode`（刷新率）。
+  `settings global display_size_forced` 在该 ROM 上与生效值不一致，不采信、不展示。
+- 取不到的项整行不构造（不出现「未知」、不留空行）；空分组自动消失。
+- 未连接时清空已读内容并提示「电视没连上」，不拿旧数据冒充；连上后自动重抓一次。
+- 全页只有两种字体色：分组标题/标签 `onBackground`，值与说明 `onSurfaceVariant`；
+  行分隔线用 `onSurfaceVariant` 的 10% 透明度，未引入新色值。
+
+实现：
+- 新增 `adb/DeviceInfo.kt`：一次 shell 往返（段落用标记分隔，过滤在电视端执行），
+  只跑 getprop / wm size / wm density / dumpsys display / cmd wifi status / df / cat / pm list。
+- 新增 `ui/info/InfoScreen.kt`；`MainActivity` 增加 `ScreenName.INFO`；
+  `RemoteScreen` 增加 `onInfo` 回调参数（页面状态仍由 MainActivity 持有）。
+
 ## [0.6.38] - 2026-12-27
 
 ### 回退「电视画面镜像」功能，代码恢复到 0.6.32 状态

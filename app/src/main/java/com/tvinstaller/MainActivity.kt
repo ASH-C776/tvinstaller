@@ -33,6 +33,7 @@ import com.tvinstaller.ui.apps.RunningAppsSheet
 import com.tvinstaller.ui.components.BottomNavBar
 import com.tvinstaller.ui.components.BottomNavBarHeight
 import com.tvinstaller.ui.components.NavItem
+import com.tvinstaller.ui.info.InfoScreen
 import com.tvinstaller.ui.install.InstallSheet
 import com.tvinstaller.ui.remote.Haptics
 import com.tvinstaller.ui.remote.RemoteScreen
@@ -41,7 +42,7 @@ import com.tvinstaller.ui.theme.ThemeMode
 import com.tvinstaller.ui.theme.TVInstallerTheme
 import com.tvinstaller.ui.update.UpdateDialog
 
-private enum class ScreenName { HOME, SETTINGS }
+private enum class ScreenName { HOME, INFO, SETTINGS }
 
 private enum class SheetName { NONE, INSTALL, RUNNING }
 
@@ -117,7 +118,9 @@ class MainActivity : ComponentActivity() {
                         ScreenName.HOME -> RemoteScreen(
                             bottomContentPadding = NavBarReservedSpace,
                             onOverlayChange = { overlayOpen = it },
+                            onInfo = { screen = ScreenName.INFO },
                         )
+                        ScreenName.INFO -> InfoScreen(onBack = { screen = ScreenName.HOME })
                         ScreenName.SETTINGS -> SettingsScreen(
                             onBack = { screen = ScreenName.HOME },
                             themeMode = themeMode,
