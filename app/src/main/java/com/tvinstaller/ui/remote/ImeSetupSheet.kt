@@ -59,7 +59,7 @@ import kotlinx.coroutines.delay
  * 跨屏输入的三步初始化弹层。
  *
  * 只有三行步骤 + 一个「一键配置」按钮，别的一句说明都不写：
- * 1. 安装卡喵输入法；2. 设为默认输入法；3. 手机配对。
+ * 1. 安装卡喵输入法；2. 设为默认输入法；3. 输入法配对。
  * 已达成的步骤用主题绿色，未达成的用淡红（都是现有状态色，没有新色值）。
  * 三项全满足时按钮置灰，不会再让人点。
  *
@@ -98,7 +98,7 @@ fun ImeSetupSheet(
             Spacer(Modifier.height(12.dp))
             StepRow(text = "设为默认输入法", done = isDefault)
             Spacer(Modifier.height(12.dp))
-            StepRow(text = "手机配对", done = paired)
+            StepRow(text = "输入法配对", done = paired)
 
             if (!paired && canPair) {
                 Spacer(Modifier.height(14.dp))
