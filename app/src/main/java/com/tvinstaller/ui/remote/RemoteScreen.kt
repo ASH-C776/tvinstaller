@@ -106,6 +106,8 @@ import com.tvinstaller.ime.ImePack
 import com.tvinstaller.ime.ImeLinkState
 import com.tvinstaller.ime.ImePresence
 import com.tvinstaller.ime.ImeStage
+import com.tvinstaller.ime.TvKeyboard
+import com.tvinstaller.ime.TvKeyboardState
 import com.tvinstaller.ime.imeBarState
 import com.tvinstaller.ui.components.AppSheet
 import com.tvinstaller.ui.components.ConnectionStatusBar
@@ -290,6 +292,10 @@ fun RemoteScreen(
     var imePresence by remember { mutableStateOf<ImePresence?>(null) }
     var imeProbing by remember { mutableStateOf(false) }
     val imeFieldMissing by AppGraph.ime.fieldMissing.collectAsState()
+
+    // 发送前那次「电视软键盘弹没弹」校验的节流时间戳：连按回车时不要连发 shell。
+    // 这个校验结果只用来给一句轻提示，不写进输入条状态，所以不保存、不留档。
+    var kbCheckAt by remember { mutableStateOf(0L) }
 
     // ADB 会话变了就作废缓存（换了电视、断了又连上，结论都得重查）。
     // 连上以后每 5s 复查一次：用户可能拿电视遥控把输入法切走，不复查就会一直显示旧名字。
@@ -876,6 +882,21 @@ fun RemoteScreen(
                     // 切不动时手机内容和电视保持一致，不会出现「手机空了、电视还有字」。
                     AppGraph.ime.commit(imeText)
                     AppGraph.ime.nextField()
+                    // 发送前的一次性校验：电视端软键盘根本没弹着，说明那边大概率没有输入框焦点。
+                    // 与发送并行（不拖慢落定），只给一句轻提示 —— 输入条颜色不因此变红，
+                    // 三步初始化/配对状态也一概不动；连按回车按 1.5s 节流，读不到就当不知道。
+                    val now = System.currentTimeMillis()
+                    if (adbState == AdbState.Connected && now - kbCheckAt > 1_500L) {
+                        kbCheckAt = now
+                        scope.launch {
+                            val shown = withTimeoutOrNull(1_500L) {
+                                AppGraph.adb.withConnection { TvKeyboard.probe(it) }
+                            }
+                            if (shown == TvKeyboardState.Hidden) {
+                                toast("电视端当前没有输入框焦点")
+                            }
+                        }
+                    }
                 },
                 gapTopPx = statusBottomWin,
                 gapBottomPx = topKeyTopWin,
