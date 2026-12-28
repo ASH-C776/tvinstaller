@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -76,6 +75,7 @@ import com.tvinstaller.adb.TvStats
 import com.tvinstaller.adb.TvStatsReader
 import com.tvinstaller.data.TvAppNames
 import com.tvinstaller.ui.components.AppSheet
+import com.tvinstaller.ui.theme.Alpha
 import com.tvinstaller.ui.theme.Radius
 import com.tvinstaller.ui.theme.Spacing
 import com.tvinstaller.ui.theme.statusPalette
@@ -96,6 +96,9 @@ private const val VisibleRows = 3
 
 /** 切换动画时长：横向滑动 + 淡入淡出，两个方向等长 */
 private const val TabSwitchMillis = 230
+
+/** 标题行右侧图标按钮的热区：44dp 热区 + 24dp 原生图标（比正文小图标略大，好点） */
+private val HeaderActionSize = 44.dp
 
 /**
  * 应用弹层：上「运行中」、上「收藏」，默认停在「运行中」。
@@ -231,7 +234,7 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                 )
                 // 一键清除：只清当前「运行中」列表里的第三方应用，桌面已由数据层硬排除。
                 // 槽位恒定（收藏页淡出 + 禁用），不靠 if 增删子项 —— 否则标题行会瞬间重排，
-                // 右边的刷新 / 关闭钮跟着错一下
+                // 右边的刷新钮跟着错一下。图标 = 原生 DeleteSweep，热区与刷新钮同规格。
                 val onRunningTab = tab == AppTab.RUNNING
                 val clearAlpha by animateFloatAsState(
                     targetValue = if (onRunningTab) 1f else 0f,
@@ -240,11 +243,11 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                 )
                 val clearEnabled = onRunningTab && adbState == AdbState.Connected &&
                     !refreshing && !clearing && visibleRunning.isNotEmpty()
-                TextButton(
+                IconButton(
                     onClick = {
                         // 目标快照一次，清除过程中列表变化不影响本轮
                         val targets = visibleRunning.map { it.packageName }
-                        if (targets.isEmpty() || clearing) return@TextButton
+                        if (targets.isEmpty() || clearing) return@IconButton
                         scope.launch {
                             clearing = true
                             tip = null
@@ -259,27 +262,26 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                         }
                     },
                     enabled = clearEnabled,
-                    modifier = Modifier.graphicsLayer { alpha = clearAlpha },
-                    contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
+                    modifier = Modifier
+                        .size(HeaderActionSize)
+                        .graphicsLayer { alpha = clearAlpha },
                 ) {
                     if (clearing) {
+                        // 清除中：原位换转圈，标题行不跳
                         CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.5.dp,
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.width(Spacing.Xs))
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_delete_sweep),
+                            contentDescription = "一键清除",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = if (clearEnabled) 1f else Alpha.Disabled,
+                            ),
+                        )
                     }
-                    Text(
-                        text = if (clearing) "清除中" else "一键清除",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = if (clearEnabled) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                        },
-                    )
                 }
                 IconButton(
                     onClick = {
@@ -289,6 +291,7 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                         loadStats()
                     },
                     enabled = adbState == AdbState.Connected && !refreshing && !clearing,
+                    modifier = Modifier.size(HeaderActionSize),
                 ) {
                     if (refreshing) {
                         // 转圈时占同样的位置，标题行不会因为换图标而左右跳
@@ -304,13 +307,6 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "关闭",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
