@@ -1,6 +1,5 @@
 package com.tvinstaller.adb
 
-import com.tvinstaller.data.TvAppNames
 import com.tvinstaller.util.Diag
 import dadb.Dadb
 import java.util.Locale
@@ -16,11 +15,15 @@ data class InfoSection(val title: String, val rows: List<InfoRow>)
  * 设备信息的一次只读快照。
  *
  * 设计原则（与 [TvStatsReader] 一致）：
- * 1. **一次 shell 往返**：六七条命令拼成一段脚本，段落之间用标记分隔，过滤尽量在电视端执行，
+ * 1. **一次 shell 往返**：几条命令拼成一段脚本，段落之间用标记分隔，过滤尽量在电视端执行，
  *    避免把整份 dumpsys 经 PTY 拖回手机；
  * 2. **拿不到就不构造那一行**：所有解析都返回 null 而不是「未知」占位，
  *    界面按「有就显示、没有就整行不出现」渲染；
- * 3. 纯只读：只跑 getprop / wm size / dumpsys / df / cat / pm list，不写任何设置。
+ * 3. 纯只读：只跑 getprop / wm size / dumpsys / df / cat，不写任何设置。
+ *
+ * 分组只留「基础 / 屏幕 / 网络 / 存储与内存 / 硬件」。
+ * 「ADB 连接」和「应用状态」两组已按产品要求撤掉：地址/授权状态属于连接条与状态条的职责，
+ * 应用数量与前台应用属于「运行中」入口的职责，这里不重复展示。
  *
  * 分辨率三层的取法与实测结论一致（创维 A7E 系列实测）：
  * - `sys.display-size`（厂商属性）= 面板物理分辨率，4K；
@@ -52,10 +55,6 @@ object DeviceInfoReader {
             // ---- 存储与内存 ----
             "df /data 2>/dev/null | tail -n 1; echo $PART; grep -E 'MemTotal|MemAvailable' /proc/meminfo; " +
             "echo $SEC; " +
-            // ---- 应用状态 ----
-            "pm list packages -3 2>/dev/null | wc -l; echo $PART; pm list packages 2>/dev/null | wc -l; echo $PART; " +
-            "dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity; " +
-            "echo $SEC; " +
             // ---- 硬件 ----
             "grep -c processor /proc/cpuinfo; echo $PART; getprop ro.hardware; echo $PART; " +
             "getprop ro.product.cpu.abi"
@@ -68,6 +67,8 @@ object DeviceInfoReader {
     private val panelSizeRe = Regex("^\\s*(\\d{2,4})\\s*x\\s*(\\d{2,4})\\s*$")
     private val inchRe = Regex("^\\s*(\\d{2})\\s*$")
     private val refreshRe = Regex("refreshRate\\s*=\\s*([\\d.]+)", RegexOption.IGNORE_CASE)
+    /** `DisplayMode{id=0, width=3840, height=2160, …}` 里的宽高 */
+    private val modeSizeRe = Regex("width\\s*=\\s*(\\d+)\\s*,\\s*height\\s*=\\s*(\\d+)", RegexOption.IGNORE_CASE)
 
     private val ssidRe = Regex("SSID:\\s*\"([^\"]*)\"")
     private val ipRe = Regex("IP:\\s*/([0-9.]+)")
@@ -78,34 +79,29 @@ object DeviceInfoReader {
     private val memTotalRe = Regex("MemTotal:\\s*(\\d+)\\s*kB", RegexOption.IGNORE_CASE)
     private val memAvailRe = Regex("MemAvailable:\\s*(\\d+)\\s*kB", RegexOption.IGNORE_CASE)
 
-    /** `topResumedActivity=ActivityRecord{… u0 com.foo.bar/.MainActivity} t9015}` 里的包名 */
-    private val resumedPkgRe = Regex("([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/")
-
     private val whitespaceRe = Regex("\\s+")
 
     /**
      * 读一次设备信息。
      *
      * @param label 这台电视在设置页里的备注名（本机数据，读不到就传 null）
-     * @param address 当前 ADB 地址，形如 `192.168.31.84:5555`
-     * @return 分组列表；连接异常、或一组数据都解析不出来时返回 null（界面提示读取失败）
+     * @return 分组列表（基础 / 屏幕 / 网络 / 存储与内存 / 硬件）；
+     *         连接异常或一组数据都解析不出来时返回 null（界面提示读取失败）
      */
-    suspend fun read(dadb: Dadb, label: String?, address: String): List<InfoSection>? {
+    suspend fun read(dadb: Dadb, label: String?): List<InfoSection>? {
         val out = runCatching { dadb.shell(CMD).output }
             .onFailure { Diag.w("info.read", it) }
             .getOrNull()
             ?: return null
         val blocks = out.split(SEC)
-        if (blocks.size < 6) return null
+        if (blocks.size < 5) return null
 
-        val sections = ArrayList<InfoSection>(7)
+        val sections = ArrayList<InfoSection>(5)
         basic(label, blocks[0])?.let(sections::add)
         screen(blocks[1])?.let(sections::add)
         network(blocks[2])?.let(sections::add)
         storage(blocks[3])?.let(sections::add)
-        apps(blocks[4])?.let(sections::add)
-        hardware(blocks[5])?.let(sections::add)
-        adb(address)?.let(sections::add)
+        hardware(blocks[4])?.let(sections::add)
         return sections.ifEmpty { null }
     }
 
@@ -143,23 +139,25 @@ object DeviceInfoReader {
             ?: physicalDensityRe.find(densityLines)?.groupValues?.get(1)
 
         val rows = ArrayList<InfoRow>(3)
+        val inch = inchRe.find(inchProp.trim())?.groupValues?.get(1)
+
         if (panel != null) {
-            val note = ui?.let { (w, h) ->
-                buildString {
-                    append("UI 渲染 $w × $h")
-                    density?.let { append(" · $it dpi") }
-                }
-            }
-            rows += InfoRow("面板分辨率", "${panel.first} × ${panel.second}", note)
-        } else if (ui != null && density != null) {
-            // 厂商属性拿不到时的退路：只报系统和 App 实际用的那层，别硬说是面板
-            rows += InfoRow("渲染分辨率", "${ui.first} × ${ui.second}", "$density dpi")
+            // 面板那层的唯一身份是「屏本身」：尺寸英寸挂在这行，不单开一行
+            rows += InfoRow("面板分辨率", "${panel.first} × ${panel.second}", inch?.let { "$it 英寸" })
+        }
+        if (ui != null) {
+            rows += InfoRow("当前界面渲染", "${ui.first} × ${ui.second}", density?.let { "$it dpi" })
         }
 
-        inchRe.find(inchProp.trim())?.groupValues?.get(1)?.let { rows += InfoRow("屏幕尺寸", "$it 英寸") }
-
-        refreshRe.find(modeLine)?.groupValues?.get(1)?.toDoubleOrNull()?.let {
-            rows += InfoRow("刷新率", "${it.roundToInt()} Hz")
+        // 当前输出：dumpsys display 的 mActiveSfDisplayMode（宽高 + 刷新率），解析不到整行不出现
+        val outSize = modeSizeRe.find(modeLine)?.let { it.groupValues[1] to it.groupValues[2] }
+        if (outSize != null) {
+            val fps = refreshRe.find(modeLine)?.groupValues?.get(1)?.toDoubleOrNull()
+            val value = buildString {
+                append("${outSize.first} × ${outSize.second}")
+                fps?.let { append(" · ${it.roundToInt()} Hz") }
+            }
+            rows += InfoRow("当前显示输出", value)
         }
         return section("屏幕", rows)
     }
@@ -217,27 +215,6 @@ object DeviceInfoReader {
         return section("存储与内存", rows)
     }
 
-    private fun apps(text: String): InfoSection? {
-        val p = parts(text)
-        val third = p.getOrNull(0).orEmpty().trim().toIntOrNull()
-        val all = p.getOrNull(1).orEmpty().trim().toIntOrNull()
-        val resumed = p.getOrNull(2).orEmpty()
-        val pkg = resumedPkgRe.find(resumed)?.groupValues?.get(1)
-
-        val rows = ArrayList<InfoRow>(3)
-        pkg?.let {
-            val name = TvAppNames.of(it)
-            rows += if (name != null && name != it) {
-                InfoRow("前台应用", name, it)
-            } else {
-                InfoRow("前台应用", it)
-            }
-        }
-        third?.takeIf { it > 0 }?.let { rows += InfoRow("第三方应用", "$it 个") }
-        all?.takeIf { it > 0 }?.let { rows += InfoRow("全部应用", "$it 个", "含系统应用") }
-        return section("应用状态", rows)
-    }
-
     private fun hardware(text: String): InfoSection? {
         val p = parts(text)
         val rows = ArrayList<InfoRow>(3)
@@ -245,17 +222,6 @@ object DeviceInfoReader {
         p.getOrNull(0)?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.let { rows += InfoRow("CPU 核心", "$it 核") }
         p.getOrNull(2)?.trim()?.takeIf { it.isNotBlank() }?.let { rows += InfoRow("架构", it) }
         return section("硬件", rows)
-    }
-
-    private fun adb(address: String): InfoSection? {
-        if (address.isBlank()) return null
-        return section(
-            "ADB 连接",
-            listOf(
-                InfoRow("地址", address),
-                InfoRow("连接方式", "无线 ADB · 已连接"),
-            ),
-        )
     }
 
     // ---------------- 工具 ----------------

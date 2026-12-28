@@ -78,10 +78,9 @@ fun InfoScreen(onBack: () -> Unit) {
             return@LaunchedEffect
         }
         val entry = AppGraph.prefs.getIps().firstOrNull { it.ip == ip }
-        val port = entry?.port ?: 5555
         // withConnection 内部已经在 IO 线程执行；未连接/断线会返回 null
         val read = AppGraph.adb.withConnection { dadb ->
-            DeviceInfoReader.read(dadb, entry?.label, "$ip:$port")
+            DeviceInfoReader.read(dadb, entry?.label)
         }
         sections = read
         failed = read == null
