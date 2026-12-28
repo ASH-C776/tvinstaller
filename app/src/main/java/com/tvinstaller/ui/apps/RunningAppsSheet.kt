@@ -232,9 +232,11 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+                // 右上操作区从左到右：刷新 → 一键清除
                 // 一键清除：只清当前「运行中」列表里的第三方应用，桌面已由数据层硬排除。
                 // 槽位恒定（收藏页淡出 + 禁用），不靠 if 增删子项 —— 否则标题行会瞬间重排，
-                // 右边的刷新钮跟着错一下。图标 = 原生 DeleteSweep，热区与刷新钮同规格。
+                // 两个按钮会跟着错一下。图标走 Material DeleteSweep 矢量（工程只引 icons-core，
+                // 没有 CleaningServices），热区与刷新钮同规格。
                 val onRunningTab = tab == AppTab.RUNNING
                 val clearAlpha by animateFloatAsState(
                     targetValue = if (onRunningTab) 1f else 0f,
@@ -243,6 +245,31 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                 )
                 val clearEnabled = onRunningTab && adbState == AdbState.Connected &&
                     !refreshing && !clearing && visibleRunning.isNotEmpty()
+                IconButton(
+                    onClick = {
+                        tip = null
+                        AppGraph.running.refresh()
+                        // 手动刷新时把资源条也顺带更新一次（仍然是按需，不是轮询）
+                        loadStats()
+                    },
+                    enabled = adbState == AdbState.Connected && !refreshing && !clearing,
+                    modifier = Modifier.size(HeaderActionSize),
+                ) {
+                    if (refreshing) {
+                        // 转圈时占同样的位置，标题行不会因为换图标而左右跳
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "刷新",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 IconButton(
                     onClick = {
                         // 目标快照一次，清除过程中列表变化不影响本轮
@@ -280,31 +307,6 @@ fun RunningAppsSheet(onDismiss: () -> Unit) {
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                 alpha = if (clearEnabled) 1f else Alpha.Disabled,
                             ),
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = {
-                        tip = null
-                        AppGraph.running.refresh()
-                        // 手动刷新时把资源条也顺带更新一次（仍然是按需，不是轮询）
-                        loadStats()
-                    },
-                    enabled = adbState == AdbState.Connected && !refreshing && !clearing,
-                    modifier = Modifier.size(HeaderActionSize),
-                ) {
-                    if (refreshing) {
-                        // 转圈时占同样的位置，标题行不会因为换图标而左右跳
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = "刷新",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
