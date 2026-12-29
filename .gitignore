@@ -13,3 +13,8 @@ keystore/
 keystore.properties
 verify/
 .workbuddy/
+
+# 发布档案仅本地保存
+发布档案.md
+*.bak.apk
+app/build/outputs/apk/debug/tvinstaller-*.apk
